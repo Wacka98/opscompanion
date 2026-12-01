@@ -31,6 +31,8 @@ services:
 
   opscompanion:
     build: .
+    ports:
+      - "8501:8501"
     depends_on:
       qdrant:
         condition: service_healthy
@@ -43,9 +45,11 @@ services:
       QDRANT_PORT: 6333
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:4317
     volumes:
-      - .:/app
+      - ./data:/app/data:ro
+      - hf_cache:/root/.cache/huggingface
     restart: unless-stopped
 
 volumes:
   qdrant_storage:
   phoenix_storage:
+  hf_cache:
