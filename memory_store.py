@@ -1,0 +1,84 @@
+import os
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, VectorParams, PointStruct
+from sentence_transformers import SentenceTransformer
+from datetime import datetime, timezone
+import uuid
+
+_embedder = SentenceTransformer("all-MiniLM-L6-v2")
+DEDUP_THRESHOLD = 0.85
+
+
+class MemoryStore:
+    def __init__(self, host: str = None, port: int = None, collection: str = "episodic_memory"):
+        # env vars set by docker-compose; falls back to localhost for running
+        # the app outside Docker during local dev
+        host = host or os.getenv("QDRANT_HOST", "localhost")
+        port = port or int(os.getenv("QDRANT_PORT", 6333))
+        self.client = QdrantClient(host=host, port=port)
+        self.collection = collection
+        if not self.client.collection_exists(self.collection):
+            self.client.create_collection(
+                collection_name=self.collection,
+                vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+            )
+
+    def reset_collection(self):
+        """Eval-only: wipe and recreate. Never called from the main app path."""
+        if self.client.collection_exists(self.collection):
+            self.client.delete_collection(self.collection)
+        self.client.create_collection(
+            collection_name=self.collection,
+            vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+        )
+        
+    def add_memory(self, text: str, session_id: str, source: str, tags: list[str] | None = None):
+        vector = _embedder.encode(text).tolist()
+        self.client.upsert(
+            collection_name=self.collection,
+            points=[PointStruct(
+                id=str(uuid.uuid4()),
+                vector=vector,
+                payload={
+                    "text": text,
+                    "session_id": session_id,
+                    "source": source,
+                    "tags": tags or [],
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )],
+        )
+
+    def add_memory_if_new(self, text: str, session_id: str, source: str, tags: list[str] | None = None,
+                           dedup_threshold: float = 0.85) -> bool:
+        """Save a memory only if nothing near-identical already exists.
+        Returns True if it saved, False if it was skipped as a duplicate.
+
+        dedup_threshold is deliberately much higher than the retrieval
+        threshold (0.5) — retrieval wants loose "this might be relevant"
+        matching, dedup wants strict "this is essentially the same fact"
+        matching. Conflating the two would either block legitimately
+        distinct memories or let obvious duplicates through.
+        """
+        existing = self.retrieve_relevant(text, k=1, min_score=dedup_threshold)
+        if existing:
+            return False
+        self.add_memory(text, session_id=session_id, source=source, tags=tags)
+        return True
+
+    def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD) -> list[str]:
+        if not query.strip():
+            return []
+        vector = _embedder.encode(query).tolist()
+        hits = self.client.query_points(
+            collection_name=self.collection, query=vector, limit=k
+        ).points
+        return [h.payload["text"] for h in hits if h.score >= min_score] 
+    
+    def recent(self, k: int = 3) -> list[str]:
+        """Most recently saved memories, newest first. No similarity search needed."""
+        points, _ = self.client.scroll(
+            collection_name=self.collection, limit=200, with_payload=True
+        )
+        points = sorted(points, key=lambda p: p.payload.get("created_at", ""), reverse=True)
+        return [p.payload["text"] for p in points[:k] if p.payload.get("text")]

@@ -1,0 +1,17 @@
+[theme.light]
+primaryColor = "#005386"
+backgroundColor = "#FAF9F5"
+secondaryBackgroundColor = "#F0EEE6"
+textColor = "#3D3929"
+
+[theme.dark]
+primaryColor = "#4DA3D9"
+backgroundColor = "#262624"
+secondaryBackgroundColor = "#32312E"
+textColor = "#E4E0D4"
+
+[server]
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false

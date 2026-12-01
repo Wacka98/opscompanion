@@ -1,0 +1,166 @@
+"""Phase 4 guardrails: input validation and output citation verification.
+
+Two independent, composable pieces:
+  - validate_tool_input: decorator that coerces tool args to match their
+    type hints before the wrapped function runs. Never raises — a
+    coercion miss just leaves the original value in place (same
+    philosophy as the Phase 3 seller_id fix: harmless regardless of cause).
+  - verify_response / log_verification: deterministic check of a final
+    answer's [T#]/[M#] citations against the tool calls actually made
+    this turn. Option B behavior — log + surface a warning, never block
+    or alter the answer. Revisit as A/C once real failure data exists.
+"""
+
+import functools
+import inspect
+import logging
+import re
+import types
+from dataclasses import dataclass, field
+from typing import get_type_hints, get_origin, get_args, Union, Any
+from opentelemetry import trace
+
+tracer = trace.get_tracer("opscompanion.guardrails")
+logger = logging.getLogger("opscompanion.guardrails")
+
+# ── 1. Input validation decorator ─────────────────────────────
+def _coerce(value: Any, annotation: Any) -> Any:
+    if annotation is inspect.Signature.empty or value is None:
+        return value
+
+    origin = get_origin(annotation)
+    if origin is Union or origin is types.UnionType:
+        allowed = [a for a in get_args(annotation) if a is not type(None)]
+        if str in allowed and not isinstance(value, str):
+            return str(value)
+        if type(value) in allowed:
+            return value
+        for candidate in allowed:
+            try:
+                return candidate(value)
+            except (TypeError, ValueError):
+                continue
+        return value
+
+    if annotation in (str, int, float, bool) and not isinstance(value, annotation):
+        try:
+            return annotation(value)
+        except (TypeError, ValueError):
+            return value
+
+    return value
+
+def validate_tool_input(fn):
+    """Decorator for LLM-facing tool functions. Coerces each argument to
+    match its type hint and logs when it does. Apply this BELOW @tool
+    (i.e. closer to the function) so @tool still sees the real signature:
+
+        @tool
+        @validate_tool_input
+        def check_stock_risk(seller_id: Union[str, int] = "") -> str:
+            ...
+    """
+    sig = inspect.signature(fn)
+    try:
+        hints = get_type_hints(fn)
+    except Exception:
+        hints = {}
+
+    @functools.wraps(fn)   # preserves __wrapped__ so inspect.signature(wrapper)
+    def wrapper(*args, **kwargs):  # still resolves to fn's real signature for @tool
+        with tracer.start_as_current_span(
+            f"validate_tool_input:{fn.__name__}",
+            attributes={"openinference.span.kind": "GUARDRAIL"},
+        ) as span:
+            bound = sig.bind_partial(*args, **kwargs)
+            bound.apply_defaults()
+            changed = {}
+            for name, value in bound.arguments.items():
+                annotation = hints.get(name, inspect.Signature.empty)
+                coerced = _coerce(value, annotation)
+                if coerced is not value and coerced != value:
+                    changed[name] = (value, coerced)
+                bound.arguments[name] = coerced
+            if changed:
+                logger.info(
+                    "[validate_tool_input] %s coerced args: %s",
+                    fn.__name__,
+                    {k: f"{v[0]!r} -> {v[1]!r}" for k, v in changed.items()},
+                )
+                span.set_attribute("guardrail.coerced", True)
+                span.set_attribute(
+                    "guardrail.coercions",
+                    str({k: f"{v[0]!r} -> {v[1]!r}" for k, v in changed.items()}),
+                )
+            else:
+                span.set_attribute("guardrail.coerced", False)
+            return fn(*bound.args, **bound.kwargs)
+
+    return wrapper
+
+
+# ── 2. Output citation verification ───────────────────────────
+
+CITATION_PATTERN = re.compile(r"\[([TM]\d+)\]")
+
+SAVE_CLAIM_PATTERN = re.compile(
+    r"\b(i(?:'ve| have)? (?:saved|noted|recorded|remembered)|"
+    r"saved (?:that|this|it) for (?:next time|later|future)|"
+    r"noted for (?:next time|later|future))\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class VerificationResult:
+    invalid_citations: list = field(default_factory=list)  # cited but no matching tool call this turn
+    orphaned_results: list = field(default_factory=list)   # data tool ran, never cited (Rule 12 case)
+    false_save_claims: bool = False                         # claimed a save, no save_memory call (Rule 10 case)
+
+    @property
+    def has_issues(self) -> bool:
+        return bool(self.invalid_citations or self.orphaned_results or self.false_save_claims)
+
+
+def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
+    """Deterministic check — no LLM involved. Never raises; a broken
+    check should never block an answer (Option B)."""
+    with tracer.start_as_current_span(
+        "verify_response",
+        attributes={"openinference.span.kind": "EVALUATOR"},
+    ) as span:
+        result = VerificationResult()
+        cited = set(CITATION_PATTERN.findall(final_answer or ""))
+        known = set(tool_refs.keys())
+
+        result.invalid_citations = sorted(cited - known)
+
+        # Only "T#" (data tools) are expected to be cited when substantive —
+        # "M#" (memory checks) can legitimately return nothing relevant.
+        for ref_id, record in tool_refs.items():
+            if ref_id.startswith("T") and ref_id not in cited:
+                result.orphaned_results.append(ref_id)
+
+        save_called = any(r["tool_name"] == "save_memory" for r in tool_refs.values())
+        if not save_called and SAVE_CLAIM_PATTERN.search(final_answer or ""):
+            result.false_save_claims = True
+
+        span.set_attribute("evaluator.has_issues", result.has_issues)
+        span.set_attribute("evaluator.invalid_citations", result.invalid_citations)
+        span.set_attribute("evaluator.orphaned_results", result.orphaned_results)
+        span.set_attribute("evaluator.false_save_claims", result.false_save_claims)
+
+        return result
+
+
+def log_verification(result: VerificationResult) -> None:
+    """Option B: log + surface, never block. Caller still returns the
+    original answer regardless of what's found here."""
+    if not result.has_issues:
+        return
+    if result.invalid_citations:
+        logger.warning("[guardrails] invalid citations (no matching tool call this turn): %s", result.invalid_citations)
+    if result.orphaned_results:
+        logger.warning("[guardrails] tool result(s) never cited in final answer: %s", result.orphaned_results)
+    if result.false_save_claims:
+        logger.warning("[guardrails] answer claims a save with no save_memory call this turn")

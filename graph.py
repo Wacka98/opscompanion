@@ -1,0 +1,390 @@
+import os
+import json
+from dotenv import load_dotenv
+
+load_dotenv()  # must run before anything below reads env vars
+
+from typing import Annotated
+from langchain_ollama import ChatOllama
+from langchain_groq import ChatGroq
+from langchain_core.messages import SystemMessage, ToolMessage, AIMessage, BaseMessage, HumanMessage
+from langgraph.graph import StateGraph, END
+from langgraph.graph.message import add_messages
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from typing_extensions import TypedDict
+from tools import (
+    search_memory,
+    save_memory,
+    check_stock_risk,
+    get_delivery_performance,
+    analyze_supplier_quality,
+    get_regional_demand,
+    suggest_reorder,
+    SESSION_ID,
+)
+from prompts import SYSTEM_PROMPT
+from rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
+from guardrails import verify_response, log_verification
+from memory_store import MemoryStore
+from backend_selector import resolve_backend
+
+_memory_store = MemoryStore()
+GROQ_API_KEY_1 = os.environ.get("GROQ_API_KEY")
+GROQ_API_KEY_2 = os.environ.get("GROQ_API_KEY_2")
+
+# ── Backend selection ──────────────────────────────────────
+OLLAMA_REMOTE_HOST = os.environ.get("OLLAMA_REMOTE_HOST", "")
+OLLAMA_REMOTE_PORT = int(os.environ.get("OLLAMA_REMOTE_PORT", "11434"))
+BACKEND = resolve_backend(
+    mode=os.environ.get("OPSCOMPANION_BACKEND", "auto"),
+    ollama_host=OLLAMA_REMOTE_HOST,
+    ollama_port=OLLAMA_REMOTE_PORT,
+    label="agent",
+)
+
+# ── Groq config ──────────────────────────────────────────────
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_REASONING_EFFORT_ON = os.environ.get("GROQ_REASONING_EFFORT_ON", "medium")
+GROQ_REASONING_EFFORT_OFF = os.environ.get("GROQ_REASONING_EFFORT_OFF", "low")
+GROQ_TEMPERATURE = float(os.environ.get("GROQ_TEMPERATURE", "0"))
+GROQ_MAX_TOKENS_ON = int(os.environ.get("GROQ_MAX_TOKENS_ON", "4096"))
+GROQ_MAX_TOKENS_OFF = int(os.environ.get("GROQ_MAX_TOKENS_OFF", "1536"))
+GROQ_SUMMARY_REASONING_EFFORT = os.environ.get("GROQ_SUMMARY_REASONING_EFFORT", "low")
+
+# ── Ollama config ────────────────────────────────────────────
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gpt-oss:20b")
+OLLAMA_TEMPERATURE = float(os.environ.get("OLLAMA_TEMPERATURE", "0"))
+OLLAMA_NUM_PREDICT_THINKING = int(os.environ.get("OLLAMA_NUM_PREDICT_THINKING", "2048"))
+OLLAMA_NUM_PREDICT_OFF = int(os.environ.get("OLLAMA_NUM_PREDICT_OFF", "1024"))
+OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
+OLLAMA_TIMEOUT = int(os.environ.get("OLLAMA_TIMEOUT", "300"))
+OLLAMA_SUMMARY_TIMEOUT = int(os.environ.get("OLLAMA_SUMMARY_TIMEOUT", "60"))
+OLLAMA_REASONING_EFFORT_ON = os.environ.get("OLLAMA_REASONING_EFFORT_ON", "high")
+OLLAMA_REASONING_EFFORT_OFF = os.environ.get("OLLAMA_REASONING_EFFORT_OFF", "low")
+
+SUMMARY_MAX_OUTPUT_TOKENS = int(os.environ.get("SUMMARY_MAX_OUTPUT_TOKENS", "200"))
+
+RECURSION_LIMIT = int(os.environ.get("RECURSION_LIMIT", "15"))
+TOOL_SCHEMA_TOKEN_OVERHEAD = int(os.environ.get("TOOL_SCHEMA_TOKEN_OVERHEAD", "600"))
+
+_rate_limiter = RateLimiter(GROQ_API_KEY_1, GROQ_API_KEY_2)
+
+# ── All tools in one list ────────────────────────────────────
+TOOLS = [
+    save_memory,
+    search_memory,
+    check_stock_risk,
+    get_delivery_performance,
+    analyze_supplier_quality,
+    get_regional_demand,
+    suggest_reorder,
+]
+TOOLS_BY_NAME = {t.name: t for t in TOOLS}
+
+# ── Tool-result context budget constants (Bug #17) ───────────
+MAX_TOOL_RESULT_CHARS = 1500
+STALE_TOOL_RESULT_CHARS = 300
+RECENT_TOOL_MESSAGES_TO_PRESERVE = 2
+
+# ── Conversation-history budget constants (Bug #19) ──────────
+MAX_AI_MESSAGE_CHARS = 400
+RECENT_AI_MESSAGES_TO_PRESERVE = 2
+
+# ── Long-term memory retrieval budget (Phase 3) ───────────────
+MAX_INJECTED_MEMORY_CHARS = 200
+MAX_MEMORIES_INJECTED = 3
+MEMORY_MIN_SCORE = 0.3
+
+
+# ── Agent state ──────────────────────────────────────────────
+class AgentState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+    thinking: bool
+    tool_refs: dict
+
+
+_llm_executor = ThreadPoolExecutor(max_workers=4)
+LLM_CALL_HARD_TIMEOUT = int(os.environ.get("LLM_CALL_HARD_TIMEOUT", "180"))
+
+
+def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOUT):
+    """Application-level timeout that doesn't depend on the client library's
+    own timeout param being correctly wired. The abandoned thread keeps
+    running until the process exits, which is acceptable for a batch eval."""
+    future = _llm_executor.submit(llm.invoke, messages)
+    try:
+        return future.result(timeout=timeout)
+    except FutureTimeoutError:
+        raise TimeoutError(f"LLM call exceeded hard timeout of {timeout}s")
+
+# ── LLM builder ─────────────────────────────────────────────
+def build_llm(thinking: bool = False):
+    if BACKEND == "groq":
+        llm = ChatGroq(
+            model=GROQ_MODEL,
+            temperature=GROQ_TEMPERATURE,
+            max_tokens=GROQ_MAX_TOKENS_ON if thinking else GROQ_MAX_TOKENS_OFF,
+            api_key=_rate_limiter.active_key,
+            reasoning_format="parsed",
+            reasoning_effort=GROQ_REASONING_EFFORT_ON if thinking else GROQ_REASONING_EFFORT_OFF,
+        )
+    else:
+        llm = ChatOllama(
+            model=OLLAMA_MODEL,
+            base_url=f"http://{OLLAMA_REMOTE_HOST}:{OLLAMA_REMOTE_PORT}",
+            temperature=OLLAMA_TEMPERATURE,
+            num_predict=OLLAMA_NUM_PREDICT_THINKING if thinking else OLLAMA_NUM_PREDICT_OFF,
+            num_ctx=OLLAMA_NUM_CTX,
+            timeout=OLLAMA_TIMEOUT,
+            reasoning=OLLAMA_REASONING_EFFORT_ON if thinking else OLLAMA_REASONING_EFFORT_OFF,
+        )
+    return llm.bind_tools(TOOLS)
+
+
+def _truncate_tool_content(content: str, max_chars: int = MAX_TOOL_RESULT_CHARS) -> str:
+    if len(content) <= max_chars:
+        return content
+
+    truncated = content[:max_chars]
+    last_brace = truncated.rfind("},")
+    if last_brace > max_chars * 0.5:
+        truncated = truncated[: last_brace + 1]
+        if truncated.rstrip().endswith(","):
+            truncated = truncated.rstrip()[:-1]
+        if not truncated.rstrip().endswith("]"):
+            truncated = truncated.rstrip() + "]"
+
+    return (
+        f"{truncated}\n"
+        f"[... truncated for context budget — {len(content)} chars total, "
+        f"showing first {len(truncated)}. Ask a narrower question "
+        f"(e.g. filter by category/state, lower top_n) for full detail.]"
+    )
+
+
+def _prune_stale_history(messages: list) -> list:
+    tool_indices = [i for i, m in enumerate(messages) if isinstance(m, ToolMessage)]
+    stale_tool_cutoff = (
+        set(tool_indices[:-RECENT_TOOL_MESSAGES_TO_PRESERVE])
+        if len(tool_indices) > RECENT_TOOL_MESSAGES_TO_PRESERVE
+        else set()
+    )
+
+    ai_indices = [i for i, m in enumerate(messages) if isinstance(m, AIMessage) and m.content]
+    stale_ai_cutoff = (
+        set(ai_indices[:-RECENT_AI_MESSAGES_TO_PRESERVE])
+        if len(ai_indices) > RECENT_AI_MESSAGES_TO_PRESERVE
+        else set()
+    )
+
+    pruned = []
+    for i, msg in enumerate(messages):
+        if i in stale_tool_cutoff and isinstance(msg, ToolMessage):
+            content = msg.content
+            if len(content) > STALE_TOOL_RESULT_CHARS:
+                content = (
+                    content[:STALE_TOOL_RESULT_CHARS]
+                    + "\n[... older result compressed for context budget — "
+                      "re-run the lookup if you need full detail again.]"
+                )
+            pruned.append(ToolMessage(
+                content=content,
+                tool_call_id=msg.tool_call_id,
+                name=msg.name,
+            ))
+        elif i in stale_ai_cutoff and isinstance(msg, AIMessage):
+            content = str(msg.content)
+            if len(content) > MAX_AI_MESSAGE_CHARS:
+                content = (
+                    content[:MAX_AI_MESSAGE_CHARS]
+                    + "\n[... earlier answer compressed for context budget]"
+                )
+            pruned.append(AIMessage(
+                content=content,
+                tool_calls=getattr(msg, "tool_calls", []) or [],
+            ))
+        else:
+            pruned.append(msg)
+    return pruned
+
+
+def _retrieve_and_format_memories(latest_human_msg: str) -> str | None:
+    """Pull relevant long-term memories for the current message and format
+    them as a system message. Returns None if nothing relevant is found."""
+    hits = _memory_store.retrieve_relevant(
+        latest_human_msg, k=MAX_MEMORIES_INJECTED, min_score=MEMORY_MIN_SCORE
+    )
+    if not hits:
+        return None
+    trimmed = [h[:MAX_INJECTED_MEMORY_CHARS] for h in hits]
+    return (
+        "Relevant context from past sessions (background only — NOT a "
+        "substitute for a fresh tool call; verify with the relevant "
+        "tool before answering, even if it seems to already answer "
+        "the question):\n" + "\n".join(f"- {t}" for t in trimmed)
+    )
+
+
+# ── Node 1: agent — decides what to do next ──────────────────
+def agent_node(state: AgentState):
+    thinking = state.get("thinking", False)
+
+    last_message = state["messages"][-1] if state["messages"] else None
+    is_new_turn = isinstance(last_message, HumanMessage)
+    tool_refs = {} if is_new_turn else state.get("tool_refs", {})
+
+    pruned_messages = _prune_stale_history(state["messages"])
+
+    system_messages = [SystemMessage(content=SYSTEM_PROMPT)]
+    latest_human = next(
+        (m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), ""
+    )
+    memory_context = _retrieve_and_format_memories(latest_human)
+    if memory_context:
+        system_messages.append(SystemMessage(content=memory_context))
+
+    messages = system_messages + pruned_messages
+
+    if BACKEND == "groq":
+        _rate_limiter.maybe_reset_window()
+        estimated_input_tokens = sum(len(str(m.content)) for m in messages) // 4
+        estimated_call_tokens = estimated_input_tokens + TOOL_SCHEMA_TOKEN_OVERHEAD + 1536
+        _rate_limiter.wait_if_over_budget(estimated_call_tokens)
+
+    llm = build_llm(thinking=thinking)
+    try:
+        response = llm.invoke(messages)
+    except Exception as e:
+        if BACKEND == "groq" and is_request_too_large_error(e):
+            raise
+        if BACKEND == "groq" and is_tpd_error(e) and _rate_limiter.failover():
+            llm = build_llm(thinking=thinking)
+            response = llm.invoke(messages)
+        else:
+            raise
+
+    if BACKEND == "groq":
+        _rate_limiter.record_usage(response)
+
+    if not getattr(response, "tool_calls", None):
+        result = verify_response(str(response.content), tool_refs)
+        log_verification(result)
+
+    return {"messages": [response], "tool_refs": tool_refs}
+
+
+# ── Node 2: tools — executes whatever tool the agent called ──
+def tool_node(state: AgentState):
+    last_msg   = state["messages"][-1]
+    tool_calls = getattr(last_msg, "tool_calls", [])
+    results    = []
+    tool_refs  = dict(state.get("tool_refs", {}))
+    next_index = len(tool_refs) + 1
+
+    for tc in tool_calls:
+        print(f"[tool_node] calling {tc['name']}({tc['args']})")
+
+        prefix = "M" if tc["name"] in ("save_memory", "search_memory") else "T"
+        ref_id = f"{prefix}{next_index}"
+        next_index += 1
+
+        tool_fn = TOOLS_BY_NAME.get(tc["name"])
+        if not tool_fn:
+            output = json.dumps({"error": f"Unknown tool: {tc['name']}"})
+        else:
+            try:
+                output = tool_fn.invoke(tc["args"], config={"metadata": {"ref_id": ref_id}})
+            except Exception as e:
+                output = json.dumps({"error": str(e)})
+        print(f"[tool_node] result: {str(output)[:200]}")
+
+        output_str = _truncate_tool_content(str(output))
+
+        tool_refs[ref_id] = {
+            "tool_name": tc["name"],
+            "args": tc["args"],
+            "content": output_str,
+        }
+
+        results.append(ToolMessage(
+            content      = f"[{ref_id}] {output_str}",
+            tool_call_id = tc["id"],
+            name         = tc["name"],
+        ))
+
+    return {"messages": results, "tool_refs": tool_refs}
+
+
+# ── Router — should we call a tool or finish? ────────────────
+def should_continue(state: AgentState) -> str:
+    last_msg   = state["messages"][-1]
+    tool_calls = getattr(last_msg, "tool_calls", [])
+    return "tools" if tool_calls else END
+
+
+# ── Build the graph ──────────────────────────────────────────
+def build_graph():
+    g = StateGraph(AgentState)
+    g.add_node("agent", agent_node)
+    g.add_node("tools", tool_node)
+    g.set_entry_point("agent")
+    g.add_conditional_edges("agent", should_continue, {
+        "tools": "tools",
+        END:     END,
+    })
+    g.add_edge("tools", "agent")
+    return g.compile()
+
+
+def close_session(full_history: list) -> None:
+    """Summarize this session and save it as a long-term memory. Called
+    once, when the interactive loop ends — not part of the graph itself,
+    since LangGraph has no native 'session ended' event.
+
+    Uses a plain, tool-free LLM call (summarization doesn't need tools,
+    and binding them would just add unnecessary schema token overhead
+    to a call that's already at risk of being the last one before the
+    process exits — no reason to risk it)."""
+    if not full_history:
+        return
+
+    summary_prompt = (
+        "Summarize this conversation in 1-3 sentences, focused on decisions "
+        "made, facts established, or issues flagged — not routine Q&A. "
+        "If nothing durable happened, reply with exactly: NONE."
+    )
+
+    if BACKEND == "groq":
+        llm = ChatGroq(
+            model=GROQ_MODEL,
+            temperature=GROQ_TEMPERATURE,
+            max_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
+            api_key=_rate_limiter.active_key,
+            reasoning_effort=GROQ_SUMMARY_REASONING_EFFORT,
+        )
+    else:
+        llm = ChatOllama(
+            model=OLLAMA_MODEL,
+            base_url=f"http://{OLLAMA_REMOTE_HOST}:{OLLAMA_REMOTE_PORT}",
+            temperature=OLLAMA_TEMPERATURE,
+            num_predict=SUMMARY_MAX_OUTPUT_TOKENS,
+            num_ctx=OLLAMA_NUM_CTX,
+            timeout=OLLAMA_SUMMARY_TIMEOUT,
+            reasoning=OLLAMA_REASONING_EFFORT_OFF,
+        )
+
+    try:
+        response = llm.invoke([SystemMessage(content=summary_prompt)] + full_history)
+        summary = str(response.content).strip()
+    except Exception as e:
+        # Summarization failing shouldn't crash exit — just skip saving.
+        print(f"[close_session] summarization failed, skipping: {e}")
+        return
+
+    if summary and summary.strip().rstrip(".").upper() != "NONE":
+        saved = _memory_store.add_memory_if_new(summary, session_id=SESSION_ID, source="auto_summary")
+        if saved:
+            print(f"[close_session] saved session summary to long-term memory")
+
+
+GRAPH = build_graph()

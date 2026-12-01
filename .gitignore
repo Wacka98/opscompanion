@@ -1,0 +1,28 @@
+# secrets and environments
+.env
+.venv/
+.streamlit/secrets.toml
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# data (large, and Olist is CC BY-NC-SA: link to it, don't redistribute)
+data/*.db
+data/raw/
+
+# runtime and local state
+qdrant_storage/
+.phoenix/
+nohup.out
+*.log
+*_log.txt
+logs/
+*.code-workspace
+.deepeval/
+
+# eval outputs: ignore by default, keep the results behind the README claims
+*.jsonl
+!eval/results/*.jsonl
+
