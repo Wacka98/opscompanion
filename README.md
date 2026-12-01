@@ -1,3 +1,134 @@
+# OpsCompanion
+
+**An agentic AI ops assistant for e-commerce that cites every number it gives you.**
+
+OpsCompanion answers questions about stock risk, delivery performance, supplier quality and regional demand by calling read-only analytics tools over the [Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) Brazilian e-commerce dataset. Every figure in an answer carries a citation tag (for example `[T2]`) that links back to the tool result behind it, and deterministic guardrails check those citations. It is advisory only: it has no write or action tools.
+
+<p align="center">
+  <img src="docs/01-home.png" alt="OpsCompanion home screen" width="800">
+</p>
+
+| Live progress | Answer with tool trace |
+|---|---|
+| <img src="docs/02-progress.png" alt="Live tool-call progress with a Stop button"> | <img src="docs/03-answer-trace.png" alt="Answer with cited numbers and expanded tool trace"> |
+
+<p align="center">
+  <img src="docs/04-data.png" alt="Data tab browsing a table" width="800">
+</p>
+
+---
+
+## Features
+
+- **Tool-calling ReAct agent** built with LangGraph, using five business tools plus long-term memory.
+- **Citation tags and guardrails.** Deterministic checks for missing or invalid citations and tool inputs.
+- **Live progress.** Each tool call appears as it starts and finishes, with a timer and rotating tips.
+- **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
+- **Data tab.** Browse the raw tables the tools query, with paging, sorting and CSV download.
+- **Memory-aware suggestions.** Follow-up chips come from long-term memory (Qdrant) first, then from the tools just used.
+- **Tool trace.** Expand any answer to see the exact arguments and raw results of every tool call.
+- **Thinking mode.** Toggle higher reasoning effort.
+- **Dual backend with auto-failover.** Self-hosted Ollama when reachable, otherwise Groq.
+- **Observability.** Arize Phoenix tracing via OpenTelemetry.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `check_stock_risk` | Ranks products by recent sales velocity and assigns a risk level |
+| `get_delivery_performance` | Compares estimated and actual delivery dates per seller |
+| `analyze_supplier_quality` | Ranks sellers by review score and delivery delay |
+| `get_regional_demand` | Demand, revenue and delivery time by state or city |
+| `suggest_reorder` | Reorder quantity and best seller for a category |
+| `search_memory` / `save_memory` | Read and write long-term memory |
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- Python 3.12 and [uv](https://docs.astral.sh/uv/)
+- A running [Qdrant](https://qdrant.tech/) instance (default `localhost:6333`)
+- A [Groq](https://console.groq.com/) API key (or a reachable Ollama server)
+- About 10 GB of free disk space (the first install downloads several GB of dependencies, mainly PyTorch)
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/Wacka98/opscompanion.git
+cd opscompanion
+uv venv --python 3.12
+uv pip install -r requirements.txt
+```
+
+### 2. Start Qdrant
+
+```bash
+docker run -d -p 6333:6333 qdrant/qdrant
+```
+
+### 3. Configure
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and set at least `GROQ_API_KEY`. If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
+
+### 4. Get the data
+
+The Olist dataset is not included (CC BY-NC-SA 4.0).
+
+1. Download the [Olist dataset from Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) and put the CSV files in `data/raw/`.
+2. Build the database: `uv run python setup_db.py`
+3. Verify: `uv run python db.py`
+
+### 5. Run
+
+```bash
+uv run streamlit run app.py
+```
+
+Open http://localhost:8501 and try a starter question.
+
+### 6. Tests
+
+```bash
+uv run pytest test/
+```
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `ModuleNotFoundError: ui` | Run from the project root |
+| Memory errors | Check Qdrant is running on port 6333 |
+| Answers take about a minute | Groq's free tier rate-limits; wait or use Ollama |
+| Changes in `ui/` not showing | Restart Streamlit (the file watcher is off) |
+| Install fails with "No space left" | Free disk space; don't install under `/tmp` |
+
+---
+
+## Architecture
+
+```
+app.py ─► ui/ (Streamlit views)
+            │
+            ▼
+agent.py ─► graph.py (LangGraph: agent_node ↔ tool_node loop)
+              ├─► tools.py ─► db.py (read-only SQLite)
+              │            └─► memory_store.py (Qdrant)
+              ├─► guardrails.py (citation and input checks)
+              ├─► backend_selector.py (Ollama / Groq auto-failover)
+              ├─► rate_limiter.py
+              └─► observability.py (Phoenix / OpenTelemetry)
+```
+
+Other folders: `eval/` (evaluation harness and results), `test/` (pytest suite), `scripts/` (manual smoke scripts that call the live agent, not unit tests), `templates/` (system prompt), `docs/` (screenshots).
+
+---
+
 ## 📊 Evaluation Results
 
 Two independent 30-question × 2-mode sweeps were run against the same base model (`gpt-oss-20b`/`gpt-oss:20b`) on two different serving stacks — [Groq](https://groq.com/) (hosted API) and self-hosted [Ollama](https://ollama.com/) on GPU hardware — to test whether findings generalize across infrastructure, not just prompts. Raw outputs are in `eval/results/`.
