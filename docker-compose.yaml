@@ -41,6 +41,7 @@ services:
     env_file:
       - .env
     environment:
+      PYTHONUNBUFFERED: "1"
       QDRANT_HOST: qdrant
       QDRANT_PORT: 6333
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:4317
