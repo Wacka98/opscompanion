@@ -170,18 +170,35 @@ def get_delivery_performance(seller_id: Union[str, int] = "", state: Union[str, 
 
 @tool
 @validate_tool_input
-def analyze_supplier_quality(min_orders: int = 20, top_n: int = 10) -> str:
+def analyze_supplier_quality(min_orders: int = 20, top_n: int = 10,
+                             seller_id: Union[str, int] = "",
+                             state: Union[str, int] = "") -> str:
     """
     Rank suppliers by combining delivery delay rate and customer review scores.
     Joins sellers → order_items → order_reviews → orders.
     Args:
-        min_orders: minimum number of orders for a seller to be included (default 20)
+        min_orders: minimum orders for a seller to be included (default 20).
+                    Use a lower value (e.g. 5) when looking up specific sellers.
         top_n     : how many sellers to return (default 10, max 20)
+        seller_id : only this seller. Must be a real seller ID copied from a
+                    prior tool result, never a rank or list position.
+        state     : only sellers in this Brazilian state code, e.g. 'SP'
     Returns suppliers ranked by a composite quality score (review + delay).
     """
     top_n = min(top_n, 20)
+    seller_id = str(seller_id) if seller_id else ""
+    state = str(state) if state else ""
 
-    df = query("""
+    filters, params = [], {"min_orders": min_orders, "top_n": top_n}
+    if seller_id:
+        filters.append("AND oi.seller_id = :seller_id")
+        params["seller_id"] = seller_id
+    if state:
+        filters.append("AND UPPER(s.seller_state) = :state")
+        params["state"] = state.upper()
+    filter_sql = " ".join(filters)
+
+    df = query(f"""
         SELECT
             oi.seller_id,
             s.seller_state                                           AS state,
@@ -210,11 +227,12 @@ def analyze_supplier_quality(min_orders: int = 20, top_n: int = 10) -> str:
         JOIN   order_reviews r  ON o.order_id   = r.order_id
         WHERE  o.order_status = 'delivered'
           AND  o.order_delivered_customer_date IS NOT NULL
+          {filter_sql}
         GROUP  BY oi.seller_id, s.seller_state
         HAVING total_orders >= :min_orders
         ORDER  BY avg_review_score DESC, avg_delay_days ASC
         LIMIT  :top_n
-    """, {"min_orders": min_orders, "top_n": top_n})
+    """, params)
 
     if df.empty:
         return json.dumps({"result": "No supplier data found."})
