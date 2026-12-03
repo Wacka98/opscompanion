@@ -48,3 +48,44 @@ def test_search_memory_no_hits_not_orphaned():
         {"M1": {"tool_name": "search_memory", "args": {}, "content": "[]"}},
     )
     assert r.orphaned_results == []
+
+def test_reorder_advice_without_tool_flagged():
+    r = verify_response(
+        "Proceed with a reorder for cama_mesa_banho [T1].",
+        {"T1": {"tool_name": "check_stock_risk", "args": {}, "content": "..."}},
+    )
+    assert r.unbacked_reorder is True
+    assert r.has_issues
+
+
+def test_reorder_advice_with_tool_not_flagged():
+    r = verify_response(
+        "Reorder 634 units from seller X [T1].",
+        {"T1": {"tool_name": "suggest_reorder", "args": {}, "content": "..."}},
+    )
+    assert r.unbacked_reorder is False
+
+
+def test_approximate_order_quantity_flagged():
+    # Wording taken from a real q13 answer in the eval
+    r = verify_response(
+        "Consider ordering enough to cover sales (≈ 500 units) [T1].",
+        {"T1": {"tool_name": "check_stock_risk", "args": {}, "content": "..."}},
+    )
+    assert r.unbacked_reorder is True
+
+
+def test_answer_without_reorder_wording_not_flagged():
+    r = verify_response(
+        "Seller X has a late rate of 11% [T1].",
+        {"T1": {"tool_name": "get_delivery_performance", "args": {}, "content": "..."}},
+    )
+    assert r.unbacked_reorder is False
+
+def test_reorder_offer_not_flagged():
+    r = verify_response(
+        "Seller X is TIER_2 [T1].\n\nIf you need regional demand insights or "
+        "reorder recommendations, let me know!",
+        {"T1": {"tool_name": "analyze_supplier_quality", "args": {}, "content": "..."}},
+    )
+    assert r.unbacked_reorder is False

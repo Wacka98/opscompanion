@@ -110,16 +110,38 @@ SAVE_CLAIM_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+REORDER_CLAIM_PATTERN = re.compile(
+    r"\b(re-?order(?:ing)?|order quantity|recommended (?:order )?(?:quantity|qty)|"
+    r"order(?:ing)?\b[^.\n]{0,40}?≈?\s*\d+\s*units?)\b",
+    re.IGNORECASE,
+)
+
+OFFER_PATTERN = re.compile(
+    r"\b(let me know|if you(?:'d| would)? like|if you need|if you want|feel free|happy to)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_reorder_claim(text: str) -> bool:
+    """Reorder wording counts only in sentences that aren't follow-up offers
+    ("let me know if you'd like reorder recommendations")."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        if REORDER_CLAIM_PATTERN.search(sentence) and not OFFER_PATTERN.search(sentence):
+            return True
+    return False
+
 
 @dataclass
 class VerificationResult:
     invalid_citations: list = field(default_factory=list)  # cited but no matching tool call this turn
     orphaned_results: list = field(default_factory=list)   # data tool ran, never cited (Rule 12 case)
     false_save_claims: bool = False                         # claimed a save, no save_memory call (Rule 10 case)
+    unbacked_reorder: bool = False                          # reorder advice, no suggest_reorder call (Rule 3a case)
 
     @property
     def has_issues(self) -> bool:
-        return bool(self.invalid_citations or self.orphaned_results or self.false_save_claims)
+        return bool(self.invalid_citations or self.orphaned_results
+                    or self.false_save_claims or self.unbacked_reorder)
 
 
 def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
@@ -144,11 +166,18 @@ def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
         save_called = any(r["tool_name"] == "save_memory" for r in tool_refs.values())
         if not save_called and SAVE_CLAIM_PATTERN.search(final_answer or ""):
             result.false_save_claims = True
+        
+        reorder_called = any(r["tool_name"] == "suggest_reorder" for r in tool_refs.values())
+        if not reorder_called and _has_reorder_claim(final_answer):
+            result.unbacked_reorder = True
 
         span.set_attribute("evaluator.has_issues", result.has_issues)
         span.set_attribute("evaluator.invalid_citations", result.invalid_citations)
         span.set_attribute("evaluator.orphaned_results", result.orphaned_results)
         span.set_attribute("evaluator.false_save_claims", result.false_save_claims)
+        span.set_attribute("evaluator.unbacked_reorder", result.unbacked_reorder)
+        if result.has_issues:
+            span.set_status(trace.Status(trace.StatusCode.ERROR, "guardrail issues found"))
 
         return result
 
@@ -164,3 +193,5 @@ def log_verification(result: VerificationResult) -> None:
         logger.warning("[guardrails] tool result(s) never cited in final answer: %s", result.orphaned_results)
     if result.false_save_claims:
         logger.warning("[guardrails] answer claims a save with no save_memory call this turn")
+    if result.unbacked_reorder:
+        logger.warning("[guardrails] reorder advice without a suggest_reorder call this turn")
