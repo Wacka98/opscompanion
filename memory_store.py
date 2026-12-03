@@ -1,12 +1,14 @@
 import os
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct
+from qdrant_client.models import (Distance, VectorParams, PointStruct,
+                                  Filter, FilterSelector)
 from sentence_transformers import SentenceTransformer
 from datetime import datetime, timezone
 import uuid
 
 _embedder = SentenceTransformer("all-MiniLM-L6-v2")
 DEDUP_THRESHOLD = 0.85
+VECTOR_SIZE = 384
 
 
 class MemoryStore:
@@ -15,22 +17,36 @@ class MemoryStore:
         # the app outside Docker during local dev
         host = host or os.getenv("QDRANT_HOST", "localhost")
         port = port or int(os.getenv("QDRANT_PORT", 6333))
-        self.client = QdrantClient(host=host, port=port)
+        self.client = QdrantClient(host=host, port=port, timeout=30)
         self.collection = collection
         if not self.client.collection_exists(self.collection):
-            self.client.create_collection(
-                collection_name=self.collection,
-                vectors_config=VectorParams(size=384, distance=Distance.COSINE),
-            )
-
-    def reset_collection(self):
-        """Eval-only: wipe and recreate. Never called from the main app path."""
-        if self.client.collection_exists(self.collection):
-            self.client.delete_collection(self.collection)
+            self._create()
+    
+    def _create(self):
         self.client.create_collection(
             collection_name=self.collection,
-            vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+            vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
         )
+        
+    def reset_collection(self, retries: int = 3):
+        """Eval-only: remove all points. Never called from the main app path.
+        Emptying is much cheaper than delete + create, which timed out when
+        repeated hundreds of times in a sweep."""
+        for attempt in range(retries):
+            try:
+                if self.client.collection_exists(self.collection):
+                    self.client.delete(
+                        collection_name=self.collection,
+                        points_selector=FilterSelector(filter=Filter()),  # empty filter = all points
+                        wait=True,
+                    )
+                else:
+                    self._create()
+                return
+            except Exception:
+                if attempt == retries - 1:
+                    raise
+                time.sleep(2 * (attempt + 1))
         
     def add_memory(self, text: str, session_id: str, source: str, tags: list[str] | None = None):
         vector = _embedder.encode(text).tolist()
