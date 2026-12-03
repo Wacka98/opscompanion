@@ -26,3 +26,4 @@ logs/
 *.jsonl
 !eval/results/*.jsonl
 
+eval/sweep.log
