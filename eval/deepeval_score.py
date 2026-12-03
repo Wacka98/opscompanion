@@ -132,7 +132,7 @@ def score_turn(question_content: str, final_answer: str, tool_refs: dict,
                 except Exception as e:
                     result[f"{name}_error"] = str(e)
                     metric_span.set_attribute("eval.error", str(e))
-
+                    metric_span.set_status(trace.Status(trace.StatusCode.ERROR, str(e)))
         span.set_attribute("eval.metrics_scored", ",".join(
             n for n in ["faithfulness", "contextual_relevancy", "answer_relevancy", "tool_correctness"]
             if n in result
