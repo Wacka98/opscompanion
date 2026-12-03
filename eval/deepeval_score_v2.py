@@ -9,7 +9,7 @@ from deepeval.metrics import (FaithfulnessMetric, ContextualRelevancyMetric,
 RESULTS = ds.RESULTS_DIR
 MAX_CTX_CHARS = 4000          # keep judge input small; tune to your judge
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
-MAX_ROWS = 5     # rows per tool result handed to the judge
+MAX_ROWS = 10     # rows per tool result handed to the judge
 
 class NoThinkOllama(DeepEvalBaseLLM):
     """Judge that calls Ollama with think=False, so the reply is never empty
