@@ -1,5 +1,6 @@
 import json
 import difflib
+import re
 import uuid
 from typing import Union
 import pandas as pd
@@ -10,6 +11,7 @@ from guardrails import validate_tool_input
 
 
 _memory_store = MemoryStore()
+
 SESSION_ID = str(uuid.uuid4())  # one ID per agent.py run, shared across this run
 
 _SELLER_METRICS_SQL = """
@@ -51,7 +53,6 @@ HAVING total_orders >= :min_orders
 ORDER  BY {order_by}
 LIMIT  :top_n
 """
-
 
 def _seller_metrics(seller_id: str, state: str, min_orders: int,
                     top_n: int, order_by: str) -> str:
@@ -99,23 +100,35 @@ def save_memory(fact: str) -> str:
     return f"Already remembered (skipped duplicate): {fact}"
 
 
-def _suggest_close_categories(category: str, limit: int = 5) -> list[str]:
-    """When a category filter matches nothing, look up the real distinct
-    category names in the data and return the closest matches, so the
-    caller (the LLM) can retry with a name that will actually work
-    instead of guessing blind — each blind guess costs a full TPM-wait
-    cycle on the free tier, so this avoids wasted round-trips."""
-    df = query("SELECT DISTINCT product_category_name FROM products", {})
-    if df.empty:
-        return []
-    all_categories = df["product_category_name"].dropna().tolist()
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
-    substring_matches = [c for c in all_categories if category.lower() in c.lower()]
-    if substring_matches:
-        return substring_matches[:limit]
 
-    return difflib.get_close_matches(category, all_categories, n=limit, cutoff=0.4)
+def _all_categories() -> list[str]:
+    # Not cached: the Data tab can swap the database at runtime.
+    df = query("SELECT DISTINCT product_category_name AS c FROM products "
+               "WHERE product_category_name IS NOT NULL", {})
+    return df["c"].tolist() if not df.empty else []
 
+
+def _resolve_category(name: str):
+    """Map a category argument to one the data actually has.
+    Returns (name_to_use, None), or (None, result_dict) when nothing matches,
+    so the agent gets close matches to retry with instead of a silent empty result."""
+    if not name:
+        return "", None
+    cats = _all_categories()
+    by_norm = {_norm(c): c for c in cats}
+    if _norm(name) in by_norm:                          # 'belezasaude' -> 'beleza_saude'
+        return by_norm[_norm(name)], None
+    if any(name.lower() in c.lower() for c in cats):    # partial name: keep the LIKE behaviour
+        return name, None
+    close = difflib.get_close_matches(name, cats, n=5, cutoff=0.4)
+    result = {"result": f"No data found for category '{name}'."
+                        + (f" Did you mean one of: {', '.join(close)}?" if close else "")}
+    if close:
+        result["did_you_mean"] = close
+    return None, result
 
 @tool
 @validate_tool_input
@@ -129,7 +142,9 @@ def check_stock_risk(category: Union[str, int] = "", days_lookback: int = 3650) 
                        since the Olist dataset spans 2016-2018)
     Returns a JSON list of products ranked by units sold, with risk level.
     """
-    category = str(category) if category else ""
+    category, problem = _resolve_category(str(category) if category else "")
+    if problem:
+        return json.dumps(problem)
 
     cat_filter = "AND LOWER(p.product_category_name) LIKE :cat" if category else ""
     df = query(f"""
@@ -156,11 +171,7 @@ def check_stock_risk(category: Union[str, int] = "", days_lookback: int = 3650) 
     })
 
     if df.empty:
-        suggestions = _suggest_close_categories(category) if category else []
-        result = {"result": "No data found for the given parameters."}
-        if suggestions:
-            result["did_you_mean"] = suggestions
-        return json.dumps(result)
+        return json.dumps({"result": "No data found for the given parameters."})
     return df.to_json(orient="records")
 
 
@@ -213,7 +224,9 @@ def get_regional_demand(category: Union[str, int] = "", group_by: str = "state")
         group_by : 'state' or 'city' (default 'state')
     Returns demand volume, revenue, and average delivery days per region.
     """
-    category = str(category) if category else ""
+    category, problem = _resolve_category(str(category) if category else "")
+    if problem:
+        return json.dumps(problem)
 
     if group_by not in ("state", "city"):
         group_by = "state"
@@ -261,7 +274,9 @@ def suggest_reorder(category: Union[str, int], days_lookback: int = 3650) -> str
                        since the Olist dataset spans 2016-2018)
     Returns reorder recommendations with suggested quantity and best seller.
     """
-    category = str(category)
+    category, problem = _resolve_category(str(category) if category else "")
+    if problem:
+        return json.dumps(problem)
 
     df = query("""
         SELECT
@@ -294,12 +309,6 @@ def suggest_reorder(category: Union[str, int], days_lookback: int = 3650) -> str
     """, {"cat": f"%{category.lower()}%", "days": f"-{days_lookback} days"})
 
     if df.empty:
-        suggestions = _suggest_close_categories(category)
-        result = {"result": f"No reorder data found for category '{category}'."}
-        if suggestions:
-            result["did_you_mean"] = suggestions
-            result["result"] += f" Did you mean one of: {', '.join(suggestions)}?"
-        else:
-            result["result"] += " Try a broader category name."
-        return json.dumps(result)
+        return json.dumps({"result": f"No reorder data found for category '{category}' "
+                                     f"in the last {days_lookback} days."})
     return df.to_json(orient="records")
