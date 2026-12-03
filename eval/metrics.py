@@ -33,7 +33,7 @@ def compute_deepeval_summary() -> dict:
     """Reads deepeval_scores_*.jsonl files if present and averages each
     metric per (shape, mode). Returns {} if no DeepEval output exists yet —
     callers must handle that gracefully, not assume it's always populated."""
-    deepeval_files = list(RESULTS_DIR.glob("deepeval_scores_*.jsonl"))
+    deepeval_files = list(RESULTS_DIR.glob("deepeval_scores_think_*_run.jsonl"))
     if not deepeval_files:
         return {}
 
