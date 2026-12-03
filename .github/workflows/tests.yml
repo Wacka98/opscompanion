@@ -1,0 +1,27 @@
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.19.0
+        ports: ["6333:6333"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: |
+          uv venv --python 3.12
+          uv pip install -r requirements.txt
+      - name: Test
+        run: uv run pytest test/ -q
+        env:
+          OPSCOMPANION_BACKEND: groq
+          OLLAMA_REMOTE_HOST: ""
+          QDRANT_HOST: localhost
+          DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
