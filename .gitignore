@@ -27,3 +27,4 @@ logs/
 !eval/results/*.jsonl
 
 eval/sweep.log
+eval/results/archive/
