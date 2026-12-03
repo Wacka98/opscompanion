@@ -253,13 +253,13 @@ def agent_node(state: AgentState):
 
     llm = build_llm(thinking=thinking)
     try:
-        response = llm.invoke(messages)
+        response = _invoke_with_hard_timeout(llm, messages)
     except Exception as e:
         if BACKEND == "groq" and is_request_too_large_error(e):
             raise
         if BACKEND == "groq" and is_tpd_error(e) and _rate_limiter.failover():
             llm = build_llm(thinking=thinking)
-            response = llm.invoke(messages)
+            response = _invoke_with_hard_timeout(llm, messages)
         else:
             raise
 
@@ -374,7 +374,10 @@ def close_session(full_history: list) -> None:
         )
 
     try:
-        response = llm.invoke([SystemMessage(content=summary_prompt)] + full_history)
+        response = _invoke_with_hard_timeout(
+            llm, [SystemMessage(content=summary_prompt)] + full_history,
+            timeout=OLLAMA_SUMMARY_TIMEOUT,
+        )
         summary = str(response.content).strip()
     except Exception as e:
         # Summarization failing shouldn't crash exit — just skip saving.
