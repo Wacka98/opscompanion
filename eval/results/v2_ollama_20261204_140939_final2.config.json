@@ -1,0 +1,7 @@
+{
+  "GUARDRAIL_REPAIR": true,
+  "MEMORY_FIRST": true,
+  "CONTEXT_MGMT": false,
+  "STOCK_DESC_V2": false,
+  "HYBRID_MEMORY": false
+}
