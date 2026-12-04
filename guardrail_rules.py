@@ -7,8 +7,7 @@ from pathlib import Path
 import yaml
 from jinja2 import Template
 
-DEFAULT_PATH = Path(__file__).parent / "templates" / "guardrail_rules.yaml"
-
+DEFAULT_PATH = Path(__file__).parent / "config" / "guardrail_rules.yaml"
 
 def load_contracts(path: str | Path | None = None) -> list[dict]:
     path = Path(path or os.getenv("GUARDRAIL_RULES", DEFAULT_PATH))
