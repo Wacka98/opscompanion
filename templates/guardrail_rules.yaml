@@ -1,0 +1,13 @@
+# Tool contracts: if an answer makes this kind of claim, this tool must have been
+# called this turn. Used by the system prompt (prompt_rule), the guardrail (claim,
+# requires_tool) and the repair retry (repair). Swap this file per dataset.
+tool_contracts:
+  - name: reorder_needs_tool
+    requires_tool: suggest_reorder
+    claim: '\b(re-?order(?:ing)?|order quantity|recommended (?:order )?(?:quantity|qty)|order(?:ing)?\b[^.\n]{0,40}?≈?\s*\d+\s*units?)\b'
+    prompt_rule: >-
+      Any reorder recommendation or reorder quantity must come from {{ tool }}.
+      If you have not called {{ tool }}, do not recommend a quantity; call it first.
+    repair: >-
+      Your answer recommends a reorder, but {{ tool }} was not called this turn.
+      Call it for the category first, then answer again using its result.

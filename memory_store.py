@@ -1,4 +1,5 @@
 import os
+import re
 from qdrant_client import QdrantClient
 from qdrant_client.models import (Distance, VectorParams, PointStruct,
                                   Filter, FilterSelector)
@@ -9,6 +10,7 @@ import uuid
 _embedder = SentenceTransformer("all-MiniLM-L6-v2")
 DEDUP_THRESHOLD = 0.85
 VECTOR_SIZE = 384
+HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
 
 
 class MemoryStore:
@@ -76,20 +78,32 @@ class MemoryStore:
         matching. Conflating the two would either block legitimately
         distinct memories or let obvious duplicates through.
         """
-        existing = self.retrieve_relevant(text, k=1, min_score=dedup_threshold)
+        existing = self.retrieve_relevant(text, k=1, min_score=dedup_threshold, exact_ids=False)
         if existing:
             return False
         self.add_memory(text, session_id=session_id, source=source, tags=tags)
         return True
-
-    def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD) -> list[str]:
+        
+    def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD,
+                          exact_ids: bool = True) -> list[str]:
         if not query.strip():
             return []
         vector = _embedder.encode(query).tolist()
         hits = self.client.query_points(
             collection_name=self.collection, query=vector, limit=k
         ).points
-        return [h.payload["text"] for h in hits if h.score >= min_score] 
+        texts = [h.payload["text"] for h in hits if h.score >= min_score]
+        # Hybrid (HYBRID_MEMORY=1): memories containing an exact ID from the
+        # query go first, since embeddings are poor at matching 32-char IDs.
+        if exact_ids and os.getenv("HYBRID_MEMORY") == "1":
+            ids = set(HEX32.findall(query.lower()))
+            if ids:
+                points, _ = self.client.scroll(
+                    collection_name=self.collection, limit=200, with_payload=True)
+                exact = [p.payload["text"] for p in points
+                         if any(i in p.payload.get("text", "").lower() for i in ids)]
+                texts = (exact + [t for t in texts if t not in exact])[:k]
+        return texts
     
     def recent(self, k: int = 3) -> list[str]:
         """Most recently saved memories, newest first. No similarity search needed."""

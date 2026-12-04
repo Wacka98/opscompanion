@@ -4,6 +4,7 @@ metrics, per-run OpenTelemetry attributes. Writes a NEW timestamped file.
 Usage: python eval/run_eval_v2.py [both|think_off|think_on] [N] [q01,q02,...]
 """
 import json, re, sys, time
+import os
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime
 from pathlib import Path
@@ -123,23 +124,32 @@ def main():
 
     store = _install_eval_memory_store()
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out = RESULTS_DIR / f"v2_{BACKEND}_{stamp}.jsonl"   
-    gt = {f"{q['id']}:{i}": must_contain(q["id"], i)
-        for q in qs for i in range(len(q["turns"]))}
+
+    FLAGS = ["GUARDRAIL_REPAIR", "MEMORY_FIRST", "STOCK_DESC_V2", "HYBRID_MEMORY", "CONTEXT_MGMT"]
+    sweep_label = os.getenv("EVAL_LABEL", "")
+    out = RESULTS_DIR / f"v2_{BACKEND}_{stamp}{'_' + sweep_label if sweep_label else ''}.jsonl"
+
+    (RESULTS_DIR / f"{out.stem}.config.json").write_text(
+        json.dumps({f: os.getenv(f, "0") for f in FLAGS}, indent=2))
     (RESULTS_DIR / f"{out.stem}.questions.json").write_text(json.dumps(qs, indent=2))
-    print(f"Writing {out}  ({len(qs)} questions x {len(modes)} modes x {n} runs)")    
+    gt = {f"{q['id']}:{i}": must_contain(q["id"], i)
+          for q in qs for i in range(len(q["turns"]))}
+    (RESULTS_DIR / f"{out.stem}.ground_truth.json").write_text(json.dumps(gt, indent=2))
+    print(f"Writing {out}  ({len(qs)} questions x {len(modes)} modes x {n} runs)")
 
     with open(out, "w") as f:
         for thinking in modes:
-            label = "think_on" if thinking else "think_off"
+            mode_label = "think_on" if thinking else "think_off"
             for q in qs:
                 for r in range(n):
                     store.reset_collection()               # isolate memory per run
-                    print(f"  [{label}] {q['id']} run {r + 1}/{n}", flush=True)
-                    f.write(json.dumps(run_question(q, thinking, r, label)) + "\n")
+                    print(f"  [{mode_label}] {q['id']} run {r + 1}/{n}", flush=True)
+                    f.write(json.dumps(run_question(q, thinking, r, mode_label)) + "\n")
                     f.flush()
     print("Done.")
 
 
 if __name__ == "__main__":
     main()
+    sys.stdout.flush()
+    os._exit(0)   # don't wait for abandoned LLM threads; results are already written

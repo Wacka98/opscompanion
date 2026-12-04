@@ -1,0 +1,26 @@
+"""Loads tool contracts from templates/guardrail_rules.yaml (or GUARDRAIL_RULES).
+Text fields are Jinja2 templates, rendered with {{ tool }} = the required tool."""
+import os
+import re
+from pathlib import Path
+
+import yaml
+from jinja2 import Template
+
+DEFAULT_PATH = Path(__file__).parent / "templates" / "guardrail_rules.yaml"
+
+
+def load_contracts(path: str | Path | None = None) -> list[dict]:
+    path = Path(path or os.getenv("GUARDRAIL_RULES", DEFAULT_PATH))
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    contracts = []
+    for c in data.get("tool_contracts", []):
+        ctx = {"tool": c["requires_tool"]}
+        contracts.append({
+            "name": c["name"],
+            "requires_tool": c["requires_tool"],
+            "claim_re": re.compile(c["claim"], re.IGNORECASE),
+            "prompt_rule": Template(c.get("prompt_rule", "")).render(**ctx),
+            "repair": Template(c["repair"]).render(**ctx),
+        })
+    return contracts

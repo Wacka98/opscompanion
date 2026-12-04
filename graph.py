@@ -1,5 +1,8 @@
 import os
 import json
+import re
+import uuid
+from context import prepare_context
 from dotenv import load_dotenv
 
 load_dotenv()  # must run before anything below reads env vars
@@ -101,10 +104,16 @@ class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     thinking: bool
     tool_refs: dict
+    reorder_retry_done: bool
 
 
 _llm_executor = ThreadPoolExecutor(max_workers=4)
 LLM_CALL_HARD_TIMEOUT = int(os.environ.get("LLM_CALL_HARD_TIMEOUT", "180"))
+GUARDRAIL_REPAIR = os.environ.get("GUARDRAIL_REPAIR", "1") == "1"
+MEMORY_FIRST = os.environ.get("MEMORY_FIRST", "1") == "1"
+CONTEXT_MGMT = os.environ.get("CONTEXT_MGMT") == "1"
+MEMORY_TOPICS = re.compile(
+    r"\b(supplier|seller|deliver|reorder|re-order|stock|categor|demand|sales)", re.IGNORECASE)
 
 
 def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOUT):
@@ -232,10 +241,26 @@ def agent_node(state: AgentState):
     last_message = state["messages"][-1] if state["messages"] else None
     is_new_turn = isinstance(last_message, HumanMessage)
     tool_refs = {} if is_new_turn else state.get("tool_refs", {})
+    repair_done = False if is_new_turn else state.get("reorder_retry_done", False)
 
-    pruned_messages = _prune_stale_history(state["messages"])
+    # Memory-first: on an in-scope new question, the graph calls search_memory
+    # itself before the model runs, so the model can't skip it (MEMORY_FIRST=1).
+    if MEMORY_FIRST and is_new_turn and MEMORY_TOPICS.search(str(last_message.content)):
+        auto_call = {"name": "search_memory",
+                     "args": {"query_text": str(last_message.content)[:200]},
+                     "id": f"auto_mem_{uuid.uuid4().hex[:8]}", "type": "tool_call"}
+        return {"messages": [AIMessage(content="", tool_calls=[auto_call])],
+                "tool_refs": {}, "reorder_retry_done": False}
 
-    system_messages = [SystemMessage(content=SYSTEM_PROMPT)]
+    # Rolling context window with a deterministic digest (CONTEXT_MGMT=1).
+    if CONTEXT_MGMT:
+        windowed, digest = prepare_context(state["messages"])
+    else:
+        windowed, digest = state["messages"], ""
+    pruned_messages = _prune_stale_history(windowed)
+
+    system_messages = [SystemMessage(
+        content=SYSTEM_PROMPT + (("\n\n" + digest) if digest else ""))]
     latest_human = next(
         (m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), ""
     )
@@ -270,7 +295,19 @@ def agent_node(state: AgentState):
         result = verify_response(str(response.content), tool_refs)
         log_verification(result)
 
-    return {"messages": [response], "tool_refs": tool_refs}
+        # Guardrail repair: if a tool contract was broken, ask the model once more
+        # with the contract's repair note (GUARDRAIL_REPAIR=1). The first answer is
+        # discarded and the note is never saved to the conversation.
+        if GUARDRAIL_REPAIR and result.contract_violations and not repair_done:
+            note = "[automatic check] " + " ".join(v["repair"] for v in result.contract_violations)
+            response = _invoke_with_hard_timeout(llm, messages + [response, HumanMessage(content=note)])
+            repair_done = True
+            if BACKEND == "groq":
+                _rate_limiter.record_usage(response)
+            if not getattr(response, "tool_calls", None):
+                log_verification(verify_response(str(response.content), tool_refs))
+
+    return {"messages": [response], "tool_refs": tool_refs, "reorder_retry_done": repair_done}
 
 
 # ── Node 2: tools — executes whatever tool the agent called ──

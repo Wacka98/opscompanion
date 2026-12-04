@@ -1,5 +1,8 @@
+import os
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from guardrail_rules import load_contracts
+
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 
@@ -21,6 +24,10 @@ TOOLS = [
     {"name": "search_memory",            "description": "Check long-term memory for prior decisions (read-only)"},
 ]
 
+if os.getenv("STOCK_DESC_V2") == "1":
+    for t in TOOLS:
+        if t["name"] == "check_stock_risk":
+            t["description"] = "Rank products by sales velocity (units sold) by category"
 
 def build_system_prompt(
     assistant_name: str = "OpsCompanion",
@@ -34,6 +41,8 @@ def build_system_prompt(
         domain=domain,
         tools=tools if tools is not None else TOOLS,
         max_categories=max_categories,
+        contracts=load_contracts(),
+        sales_velocity_wording=os.getenv("STOCK_DESC_V2") == "1",
     ).strip()
 
 

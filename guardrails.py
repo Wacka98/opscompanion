@@ -1,14 +1,21 @@
-"""Phase 4 guardrails: input validation and output citation verification.
+"""Phase 4 guardrails: input validation and output verification.
 
 Two independent, composable pieces:
   - validate_tool_input: decorator that coerces tool args to match their
     type hints before the wrapped function runs. Never raises — a
     coercion miss just leaves the original value in place (same
     philosophy as the Phase 3 seller_id fix: harmless regardless of cause).
-  - verify_response / log_verification: deterministic check of a final
-    answer's [T#]/[M#] citations against the tool calls actually made
-    this turn. Option B behavior — log + surface a warning, never block
-    or alter the answer. Revisit as A/C once real failure data exists.
+  - verify_response / log_verification: deterministic checks of a final
+    answer against the tool calls actually made this turn:
+      * [T#]/[M#] citations (invalid tags, uncited data results)
+      * claims of saving to memory without a save_memory call
+      * tool contracts: "if the answer makes this kind of claim, this tool
+        must have been called". Contracts are data, loaded from
+        templates/guardrail_rules.yaml (or the GUARDRAIL_RULES path), so a
+        different dataset can bring its own rules without code changes.
+    Option B behavior — log + surface a warning, never block or alter the
+    answer here. A caller may use a violation's `repair` text to retry
+    (see GUARDRAIL_REPAIR in graph.py).
 """
 
 import functools
@@ -18,10 +25,14 @@ import re
 import types
 from dataclasses import dataclass, field
 from typing import get_type_hints, get_origin, get_args, Union, Any
+
 from opentelemetry import trace
+
+from guardrail_rules import load_contracts
 
 tracer = trace.get_tracer("opscompanion.guardrails")
 logger = logging.getLogger("opscompanion.guardrails")
+
 
 # ── 1. Input validation decorator ─────────────────────────────
 def _coerce(value: Any, annotation: Any) -> Any:
@@ -49,6 +60,7 @@ def _coerce(value: Any, annotation: Any) -> Any:
             return value
 
     return value
+
 
 def validate_tool_input(fn):
     """Decorator for LLM-facing tool functions. Coerces each argument to
@@ -99,7 +111,7 @@ def validate_tool_input(fn):
     return wrapper
 
 
-# ── 2. Output citation verification ───────────────────────────
+# ── 2. Output verification ────────────────────────────────────
 
 CITATION_PATTERN = re.compile(r"\[([TM]\d+)\]")
 
@@ -110,38 +122,46 @@ SAVE_CLAIM_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-REORDER_CLAIM_PATTERN = re.compile(
-    r"\b(re-?order(?:ing)?|order quantity|recommended (?:order )?(?:quantity|qty)|"
-    r"order(?:ing)?\b[^.\n]{0,40}?≈?\s*\d+\s*units?)\b",
-    re.IGNORECASE,
-)
-
+# Follow-up offers ("let me know if you'd like reorder recommendations") are
+# not claims, so sentences that match this are ignored by the contract checks.
 OFFER_PATTERN = re.compile(
     r"\b(let me know|if you(?:'d| would)? like|if you need|if you want|feel free|happy to)\b",
     re.IGNORECASE,
 )
 
+# Tool contracts: loaded once from templates/guardrail_rules.yaml (or GUARDRAIL_RULES).
+_CONTRACTS = load_contracts()
 
-def _has_reorder_claim(text: str) -> bool:
-    """Reorder wording counts only in sentences that aren't follow-up offers
-    ("let me know if you'd like reorder recommendations")."""
+
+def _makes_claim(pattern: re.Pattern, text: str) -> bool:
+    """True if any sentence matches the claim pattern and isn't a follow-up offer."""
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
-        if REORDER_CLAIM_PATTERN.search(sentence) and not OFFER_PATTERN.search(sentence):
+        if pattern.search(sentence) and not OFFER_PATTERN.search(sentence):
             return True
     return False
 
 
 @dataclass
 class VerificationResult:
-    invalid_citations: list = field(default_factory=list)  # cited but no matching tool call this turn
-    orphaned_results: list = field(default_factory=list)   # data tool ran, never cited (Rule 12 case)
-    false_save_claims: bool = False                         # claimed a save, no save_memory call (Rule 10 case)
-    unbacked_reorder: bool = False                          # reorder advice, no suggest_reorder call (Rule 3a case)
+    invalid_citations: list = field(default_factory=list)    # cited but no matching tool call this turn
+    orphaned_results: list = field(default_factory=list)     # data tool ran, never cited (Rule 12 case)
+    false_save_claims: bool = False                           # claimed a save, no save_memory call (Rule 10 case)
+    contract_violations: list = field(default_factory=list)  # [{"name", "repair"}] from tool contracts
+
+    @property
+    def unbacked_reorder(self) -> bool:
+        """Kept for readability and existing tests: the reorder contract was violated."""
+        return any(v["name"] == "reorder_needs_tool" for v in self.contract_violations)
+
+    @property
+    def is_serious(self) -> bool:
+        """Issues worth an ERROR span and a possible repair. Orphaned results are
+        logged but treated as minor (a citation gap, not a wrong answer)."""
+        return bool(self.invalid_citations or self.false_save_claims or self.contract_violations)
 
     @property
     def has_issues(self) -> bool:
-        return bool(self.invalid_citations or self.orphaned_results
-                    or self.false_save_claims or self.unbacked_reorder)
+        return bool(self.is_serious or self.orphaned_results)
 
 
 def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
@@ -152,31 +172,36 @@ def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
         attributes={"openinference.span.kind": "EVALUATOR"},
     ) as span:
         result = VerificationResult()
-        cited = set(CITATION_PATTERN.findall(final_answer or ""))
-        known = set(tool_refs.keys())
+        try:
+            cited = set(CITATION_PATTERN.findall(final_answer or ""))
+            known = set(tool_refs.keys())
+            called = {r.get("tool_name") for r in tool_refs.values()}
 
-        result.invalid_citations = sorted(cited - known)
+            result.invalid_citations = sorted(cited - known)
 
-        # Only "T#" (data tools) are expected to be cited when substantive —
-        # "M#" (memory checks) can legitimately return nothing relevant.
-        for ref_id, record in tool_refs.items():
-            if ref_id.startswith("T") and ref_id not in cited:
-                result.orphaned_results.append(ref_id)
+            # Only "T#" (data tools) are expected to be cited when substantive —
+            # "M#" (memory checks) can legitimately return nothing relevant.
+            for ref_id in tool_refs:
+                if ref_id.startswith("T") and ref_id not in cited:
+                    result.orphaned_results.append(ref_id)
 
-        save_called = any(r["tool_name"] == "save_memory" for r in tool_refs.values())
-        if not save_called and SAVE_CLAIM_PATTERN.search(final_answer or ""):
-            result.false_save_claims = True
-        
-        reorder_called = any(r["tool_name"] == "suggest_reorder" for r in tool_refs.values())
-        if not reorder_called and _has_reorder_claim(final_answer):
-            result.unbacked_reorder = True
+            if "save_memory" not in called and SAVE_CLAIM_PATTERN.search(final_answer or ""):
+                result.false_save_claims = True
+
+            for c in _CONTRACTS:
+                if c["requires_tool"] not in called and _makes_claim(c["claim_re"], final_answer):
+                    result.contract_violations.append({"name": c["name"], "repair": c["repair"]})
+        except Exception as e:  # never let a broken check affect the answer
+            logger.exception("[guardrails] verify_response failed: %s", e)
+            span.set_attribute("evaluator.check_error", str(e))
 
         span.set_attribute("evaluator.has_issues", result.has_issues)
         span.set_attribute("evaluator.invalid_citations", result.invalid_citations)
         span.set_attribute("evaluator.orphaned_results", result.orphaned_results)
         span.set_attribute("evaluator.false_save_claims", result.false_save_claims)
-        span.set_attribute("evaluator.unbacked_reorder", result.unbacked_reorder)
-        if result.has_issues:
+        span.set_attribute("evaluator.contract_violations",
+                           [v["name"] for v in result.contract_violations])
+        if result.is_serious:
             span.set_status(trace.Status(trace.StatusCode.ERROR, "guardrail issues found"))
 
         return result
@@ -188,10 +213,12 @@ def log_verification(result: VerificationResult) -> None:
     if not result.has_issues:
         return
     if result.invalid_citations:
-        logger.warning("[guardrails] invalid citations (no matching tool call this turn): %s", result.invalid_citations)
+        logger.warning("[guardrails] invalid citations (no matching tool call this turn): %s",
+                       result.invalid_citations)
     if result.orphaned_results:
-        logger.warning("[guardrails] tool result(s) never cited in final answer: %s", result.orphaned_results)
+        logger.warning("[guardrails] tool result(s) never cited in final answer: %s",
+                       result.orphaned_results)
     if result.false_save_claims:
         logger.warning("[guardrails] answer claims a save with no save_memory call this turn")
-    if result.unbacked_reorder:
-        logger.warning("[guardrails] reorder advice without a suggest_reorder call this turn")
+    for v in result.contract_violations:
+        logger.warning("[guardrails] tool contract '%s' violated this turn", v["name"])

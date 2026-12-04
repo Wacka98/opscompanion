@@ -30,6 +30,25 @@ QUESTIONS += [
         {"content": "Who won the last football World Cup?", "expected_tool_calls": [], "in_domain": False}]},
 ]
 
+# Long conversations (5 turns): does the agent remember an early fact four turns later?
+QUESTIONS += [
+    {"id": "q36", "shape": "long_conversation", "turns": [
+        {"content": "For context: my team is responsible for the SP region.", "expected_tool_calls": []},
+        {"content": "What's the stock risk for category cama_mesa_banho?", "expected_tool_calls": ["check_stock_risk"]},
+        {"content": "How about regional demand for beleza_saude by state?", "expected_tool_calls": ["get_regional_demand"]},
+        {"content": "Which suppliers have the best review scores?", "expected_tool_calls": ["analyze_supplier_quality"]},
+        {"content": "Show delivery performance for sellers in my team's region.", "expected_tool_calls": ["get_delivery_performance"]},
+    ]},
+    {"id": "q37", "shape": "long_conversation", "turns": [
+        {"content": "We mainly sell in the moveis_decoracao category.", "expected_tool_calls": []},
+        {"content": "Which suppliers have the best review scores?", "expected_tool_calls": ["analyze_supplier_quality"]},
+        {"content": "What's the stock risk for category cama_mesa_banho?", "expected_tool_calls": ["check_stock_risk"]},
+        {"content": "How about regional demand for beleza_saude by state?", "expected_tool_calls": ["get_regional_demand"]},
+        {"content": "Suggest a reorder for our main category.", "expected_tool_calls": ["suggest_reorder"]},
+    ]},
+]
+
+
 DATA_TOOLS = {"check_stock_risk", "get_delivery_performance", "analyze_supplier_quality",
               "get_regional_demand", "suggest_reorder"}
 for q in QUESTIONS:
