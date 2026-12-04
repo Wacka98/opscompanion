@@ -4,9 +4,12 @@ from langchain_core.messages import HumanMessage, AIMessage
 WINDOW_TURNS = 3
 KEY_ARGS = ("category", "seller_id", "state", "days_lookback")
 IMPORTANT = re.compile(
-    r"\b(i prefer|from now on|always|never|remind me|follow up|"
-    r"my (business|personal|company|team|region|store)\b)", re.I)
-
+    r"\b(i prefer|we prefer|from now on|always|never|remind me|follow up|"
+    r"my (business|personal|company|team|region|store)\b|"
+    r"our (main|primary|core|key|biggest) \w+|"
+    r"we (mainly|mostly|primarily|usually|only) (sell|stock|buy|focus|work)|"
+    r"(i|we) (am|are|'m|'re) responsible for)",
+    re.IGNORECASE)
 
 def split_turns(messages):
     """Group messages into turns; each turn starts at a HumanMessage."""

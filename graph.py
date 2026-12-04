@@ -116,7 +116,13 @@ MEMORY_FIRST = os.environ.get("MEMORY_FIRST", "1") == "1"
 CONTEXT_MGMT = os.environ.get("CONTEXT_MGMT") == "1"
 MEMORY_TOPICS = re.compile(
     r"\b(supplier|seller|deliver|reorder|re-order|stock|categor|demand|sales)", re.IGNORECASE)
+STATEMENT_START = re.compile(
+    r"^\s*(for context|fyi|note:|just so you know|we |our |i |i'm |my )", re.IGNORECASE)
 
+
+def _is_request(text: str) -> bool:
+    t = text.strip()
+    return "?" in t or not STATEMENT_START.match(t)
 
 def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOUT):
     """Application-level timeout that doesn't depend on the client library's
@@ -247,7 +253,9 @@ def agent_node(state: AgentState):
 
     # Memory-first: on an in-scope new question, the graph calls search_memory
     # itself before the model runs, so the model can't skip it (MEMORY_FIRST=1).
-    if MEMORY_FIRST and is_new_turn and MEMORY_TOPICS.search(str(last_message.content)):
+    if (MEMORY_FIRST and is_new_turn
+            and MEMORY_TOPICS.search(str(last_message.content))
+            and _is_request(str(last_message.content))):
         auto_call = {"name": "search_memory",
                      "args": {"query_text": str(last_message.content)[:200]},
                      "id": f"auto_mem_{uuid.uuid4().hex[:8]}", "type": "tool_call"}

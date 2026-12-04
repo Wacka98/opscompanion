@@ -51,3 +51,19 @@ def test_important_old_turn_survives_without_tool_results():
     out, _ = prepare_context(msgs)
     assert any("I prefer" in str(m.content) for m in out)
     assert not any(isinstance(m, ToolMessage) and m.tool_call_id == "c0" for m in out)
+
+from context import IMPORTANT
+
+
+def test_importance_filter_catches_preferences():
+    for s in ["We mainly sell in the moveis_decoracao category.",
+              "For context: my team is responsible for the SP region.",
+              "Our main category is beleza_saude.",
+              "I prefer weekly summaries."]:
+        assert IMPORTANT.search(s), s
+
+
+def test_importance_filter_ignores_plain_questions():
+    for s in ["What's the stock risk for cama_mesa_banho?",
+              "Which suppliers have the best review scores?"]:
+        assert not IMPORTANT.search(s), s
