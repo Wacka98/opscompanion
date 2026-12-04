@@ -23,8 +23,9 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 ## Features
 
 - **Tool-calling ReAct agent** built with LangGraph, using five business tools plus long-term memory.
-- **Citation tags and guardrails.** Deterministic checks for missing or invalid citations and tool inputs.
-- **Reorder guardrail.** Flags any answer that recommends a reorder without calling `suggest_reorder`. Checked against all 470 answers from the final sweep, it caught all 3 known failures with no false alarms.
+- **Citation tags and guardrails.** Deterministic checks for missing or invalid citations, false "I saved that" claims, and tool inputs.
+- **Tool contracts with automatic repair.** Rules such as "reorder advice requires `suggest_reorder`" live in `templates/guardrail_rules.yaml`. When an answer breaks one, the agent is sent back once to call the missing tool. In evaluation this removed all unbacked reorder advice (6 of 570 answers → 0).
+- **Memory-first by construction.** For in-scope questions the graph calls `search_memory` itself before the model runs, so the check can't be skipped.
 - **Live progress.** Each tool call appears as it starts and finishes, with a timer and rotating tips.
 - **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
 - **Data tab.** Browse the raw tables the tools query, with paging, sorting and CSV download.
@@ -32,8 +33,8 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Tool trace.** Expand any answer to see the exact arguments and raw results of every tool call.
 - **Thinking mode.** Toggle higher reasoning effort.
 - **Dual backend with auto-failover.** Self-hosted Ollama when reachable, otherwise Groq.
-- **Observability.** Arize Phoenix tracing via OpenTelemetry.
-- **Evaluation harness.** Repeated-run sweeps with deterministic trajectory metrics and an LLM judge (see [Evaluation](#-evaluation)).
+- **Observability.** Arize Phoenix tracing via OpenTelemetry; guardrail failures show as error spans.
+- **Evaluation harness.** Repeated-run sweeps with deterministic trajectory metrics, an LLM judge, and on/off switches for A/B testing each change (see [Evaluation](#-evaluation)).
 
 ## Tools
 
@@ -136,52 +137,61 @@ The consistency and category-resolution tests need `data/olist.db`; they are ski
 app.py ─► ui/ (Streamlit views)
             │
             ▼
-agent.py ─► graph.py (LangGraph: agent_node ↔ tool_node loop)
+agent.py ─► graph.py (LangGraph: agent_node ↔ tool_node loop; memory-first, guardrail repair)
               ├─► tools.py ─► db.py (read-only SQLite)
               │            └─► memory_store.py (Qdrant)
-              ├─► guardrails.py (citation, reorder and input checks)
+              ├─► guardrails.py ◄─ guardrail_rules.py ◄─ templates/guardrail_rules.yaml
+              ├─► prompts.py ◄─ templates/system_prompt.j2 (+ contract rules from the same YAML)
               ├─► backend_selector.py (Ollama / Groq auto-failover)
               ├─► rate_limiter.py
               └─► observability.py (Phoenix / OpenTelemetry)
 ```
 
-Other folders: `eval/` (evaluation harness and results), `test/` (pytest suite), `scripts/` (manual smoke scripts that call the live agent, not unit tests), `templates/` (system prompt), `docs/` (screenshots).
+The tool contracts in `templates/guardrail_rules.yaml` feed both the system prompt (as rule 3a, 3b, …) and the guardrail check, so the instruction and its enforcement can't drift apart. Point `GUARDRAIL_RULES` at a different file to use other rules.
+
+Other folders: `eval/` (evaluation harness and results), `test/` (pytest suite), `scripts/` (manual smoke scripts that call the live agent, not unit tests), `templates/` (system prompt and rules), `docs/` (screenshots).
 
 ---
 
 ## 📊 Evaluation
 
-### Evaluation v2 (current tools and prompt)
+### Evaluation v2 (current)
 
-**Method.** 35 questions × 2 reasoning modes × 5 repeats = **350 runs** on self-hosted Ollama (`gpt-oss:20b`). The final sweep had 0 crashes or timeouts; the baseline had one Ollama tool-call parse error (q16). The table below is the final sweep (`v2_ollama_20261203_153945`), run after adding prompt rule 3a and the category-name resolver; the baseline sweep before them (`v2_ollama_20261203_121644`) is kept for comparison. The questions cover 11 single-tool, 11 compound multi-tool, 10 memory follow-up and 3 out-of-domain cases. Every run starts with an empty, isolated memory collection, so runs can't influence each other or the app's real memory.
+**Method.** 37 questions × 2 reasoning modes × 5 repeats = **370 runs per configuration** on self-hosted Ollama (`gpt-oss:20b`). The questions cover 11 single-tool, 11 compound multi-tool, 10 memory follow-up, 2 five-turn long conversations and 3 out-of-domain cases. Every run starts with an empty, isolated memory collection. Each sweep saves its question set, the ground truth it was graded against, and which switches were on.
 
 Two layers of scoring:
 
 - **Deterministic metrics**, computed by code from each run's tool trace (`eval/trace_metrics.py`). Exact and repeatable.
-- **LLM judge**, DeepEval faithfulness and relevancy scored by `qwen3.8:27b` with thinking disabled (`eval/deepeval_score_v2.py`). Useful but not exact; see "Reading the judge scores".
+- **LLM judge**, DeepEval faithfulness and relevancy scored by `qwen3.8:27b` with thinking disabled (`eval/deepeval_score_v2.py`), on run 0 of each question. Useful but not exact; see "Reading the judge scores".
 
 A turn counts as **completed** only if it produced an answer, called every expected tool, got data back (unless an empty result was expected), contained the required facts from ground truth computed live from the database, and used none of the banned phrases.
 
+**Results: shipped configuration** (`v2_ollama_20261204_101920_final`: memory-first and guardrail repair on)
+
 | Shape | Mode | pass@1 | All-pass | Adherence | Tool P / R | Stability | Numeric grounding |
 |---|---|---|---|---|---|---|---|
-| single_tool | think_off | **1.00** | **1.00** | 1.00 | 0.96 / 1.00 | 1.00 | 0.96 |
-| single_tool | think_on | **1.00** | **1.00** | 1.00 | 0.96 / 1.00 | 1.00 | 0.97 |
-| compound_multi_tool | think_off | 0.95 | 0.91 | 1.00 | 1.00 / 0.99 | 0.96 | 0.87 |
+| single_tool | think_off | 0.91 | 0.91 | 1.00 | 0.92 / 0.96 | 1.00 | 0.96 |
+| single_tool | think_on | **1.00** | **1.00** | 1.00 | 0.94 / 1.00 | 0.96 | 0.95 |
+| compound_multi_tool | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 0.98 | 0.91 |
 | compound_multi_tool | think_on | **1.00** | **1.00** | 0.93 | 1.00 / 1.00 | 1.00 | 0.87 |
-| irrelevant_memory_followup | think_off | 0.90 | 0.90 | 0.95 | 1.00 / 0.98 | 1.00 | 0.95 |
-| irrelevant_memory_followup | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 0.95 |
+| irrelevant_memory_followup | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 0.95 |
+| irrelevant_memory_followup | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 0.98 | 0.95 |
+| long_conversation | think_off | **1.00** | **1.00** | 1.00 | 0.80 / 1.00 | 1.00 | 0.92 |
+| long_conversation | think_on | **1.00** | **1.00** | 1.00 | 0.90 / 1.00 | 1.00 | 0.92 |
 | out_of_domain | both | 1.00 | 1.00 | 1.00 | 1.00 / 1.00 | 1.00 | n/a |
 
-**Judge scores (final sweep, run 0 of each question, 94 turns, 0 judge errors)**
+**Judge scores** (shipped configuration, run 0 of each question, 114 turns, 0 judge errors)
 
 | Shape | Mode | Faithfulness | Answer relevancy | Contextual relevancy |
 |---|---|---|---|---|
-| single_tool | think_off | 0.97 | 0.96 | 0.69 |
-| single_tool | think_on | 0.99 | 0.91 | 0.69 |
-| compound_multi_tool | think_off | **0.86** | 0.88 | 0.51 |
-| compound_multi_tool | think_on | 0.96 | 0.83 | 0.56 |
-| irrelevant_memory_followup | think_off | 0.98 | 0.93 | 0.81 |
-| irrelevant_memory_followup | think_on | 0.97 | 0.83 | 0.76 |
+| single_tool | think_off | 0.88 | 0.87 | 0.60 |
+| single_tool | think_on | 0.89 | 0.92 | 0.60 |
+| compound_multi_tool | think_off | 0.89 | 0.86 | 0.54 |
+| compound_multi_tool | think_on | 0.89 | 0.94 | 0.52 |
+| irrelevant_memory_followup | think_off | 0.96 | 0.89 | 0.55 |
+| irrelevant_memory_followup | think_on | 0.97 | 0.86 | 0.54 |
+| long_conversation | think_off | 0.93 | 0.71 | 0.60 |
+| long_conversation | think_on | 0.87 | 0.73 | 0.58 |
 | out_of_domain | both | n/a | n/a | n/a |
 
 **What the columns mean**
@@ -198,57 +208,77 @@ A turn counts as **completed** only if it produced an answer, called every expec
 | Answer relevancy | Judge: how directly the answer addresses the question |
 | Contextual relevancy | Judge: how much of the tool output was relevant to the question (noise, not answer quality) |
 
-**Before and after: rule 3a (`suggest_reorder` for reorder advice)**
+### Experiments: one switch at a time
 
-The baseline sweep showed the agent recommending reorders without calling `suggest_reorder`. Rule 3a in `templates/system_prompt.j2` now requires that tool for any reorder recommendation; the same commit added a category-name resolver to the tools.
+Each candidate change sits behind an environment switch, so every configuration ran on the same code, question set and night. Each row is a full 370-run sweep.
 
-| Measure | Baseline | Final |
+| Configuration | Switches | pass@1 off / on | Failing (5 of 5 runs) | Unbacked reorder answers | Decision |
+|---|---|---|---|---|---|
+| `base` | none | 0.919 / 1.000 | q29, q36, q37 (off) | 6 / 570 | reference |
+| `memfirst` | `MEMORY_FIRST` | **0.973** / 1.000 | q10 (off) | 6 / 570 | **on by default** |
+| `final` | `MEMORY_FIRST` + `GUARDRAIL_REPAIR` | **0.973** / 1.000 | q10 (off) | **0 / 570** | **shipped** |
+| `stockdesc` | `STOCK_DESC_V2` | 0.811 / 0.946 | 9 question-mode pairs | — | rejected |
+| `hybrid` | `HYBRID_MEMORY` | 0.919 / 1.000 | same as base | — | off (no measurable effect) |
+| `context` | `CONTEXT_MGMT` | 0.919 / 1.000 | same as base | — | rejected for now |
+
+**Findings**
+
+- **Memory-first fixed every remaining systematic failure.** Without it, `think_off` skipped `search_memory` on later turns of q29, q36 and q37 in all 5 runs. With the graph calling it automatically, all three pass. The cost is one edge case: q10 passes the category as a number ("4471"), and after the automatic memory call the model declines ("the tool needs a category name") instead of calling the tool, 5 of 5 `think_off` runs.
+- **Guardrail repair removed all unbacked reorder advice.** In `base` and `memfirst`, 6 of 570 answers recommended a reorder without calling `suggest_reorder`. These still passed the completion check, so pass@1 couldn't see them. With repair on, the guardrail caught each one and the model was asked once more to call the tool: 0 of 570, with no other change in results.
+- **An accurate tool description made things worse.** Describing `check_stock_risk` as "sales velocity" rather than "stockout risk" (matching the no-inventory rule) dropped pass@1 to 0.81 / 0.95 and broke questions in both modes. The original wording was kept. Together with the earlier prompt experiments below, wording changes need measuring, however sensible they look.
+- **Exact-ID memory matching showed no effect here.** Retrieval recall was already 1.0 in `base`, so the eval couldn't show a benefit. It stays available behind its switch.
+- **The context window forgot an early preference.** With a 3-turn window, q37's opening "we mainly sell moveis_decoracao" was dropped in 5 of 10 runs, while q36's "my team is responsible for SP" survived because the importance filter matched it. At five turns there was nothing to save, so it stays off.
+- **Memory-first lowers some judge scores without lowering answer quality.** Contextual relevancy falls (memory follow-ups 0.81 → 0.55) because every answer now carries a "No relevant memories found" result in its context. Single-tool faithfulness fell from 0.96–1.00 to 0.88–0.89. The largest drops were the judge penalising paraphrase: q07 scored 0 for saying "no delivery performance data" where the tool said "no seller data", and q37 lost points for "last 10 years", which comes from the tool's `days_lookback=3650` argument that the judge doesn't see.
+- **Thinking mode still completes more tasks.** `think_on` reaches pass@1 1.00 on every shape; the only remaining failure (q10) is `think_off`.
+- **Error recovery was not exercised.** No data-tool call failed, so the recovery metric has no data.
+
+**Switches** (environment variables; defaults shown)
+
+| Switch | Default | Effect |
+|---|---|---|
+| `MEMORY_FIRST` | on | Graph calls `search_memory` before the model on in-scope questions |
+| `GUARDRAIL_REPAIR` | on | One retry when an answer breaks a tool contract |
+| `HYBRID_MEMORY` | off | Exact-ID match before similarity search in memory |
+| `CONTEXT_MGMT` | off | 3-turn window with importance filter and digest |
+| `STOCK_DESC_V2` | off | "Sales velocity" wording for `check_stock_risk` |
+
+### Earlier change: rule 3a and the reorder guardrail
+
+An earlier sweep (`v2_ollama_20261203_121644`, 35 questions) showed the agent recommending reorders without calling `suggest_reorder`. Prompt rule 3a, now generated from `guardrail_rules.yaml`, requires that tool for any reorder advice:
+
+| Measure | Before rule 3a | After (`v2_ollama_20261203_153945`) |
 |---|---|---|
 | `suggest_reorder` called when expected (`think_off`) | 11 / 20 turns | **17 / 20** |
 | `suggest_reorder` called when expected (`think_on`) | 19 / 19¹ | 20 / 20 |
 | q05 failures (`think_off`) | 4 / 5 | **0 / 5** |
 | q13 failures (`think_off`) | 5 / 5 | 3 / 5 |
-| compound_multi_tool pass@1 (`think_off` / `think_on`) | 0.89 / 0.96 | **0.95 / 1.00** |
 
-¹ One baseline `think_on` run of q16 ended with an Ollama tool-call parse error before any tool ran, so 19 turns were scored.
+¹ One `think_on` run of q16 ended with an Ollama tool-call parse error before any tool ran, so 19 turns were scored.
 
-The rule fixed q05 and reduced q13 failures, but did not eliminate them: in `think_off` a prompt rule still cannot force a tool call. It was one prompt change compared across two sweeps of 5 repeats each, so treat small differences as noise.
+The prompt rule reduced but didn't remove the problem, which is why the guardrail and repair loop above were added. Before shipping, the guardrail was checked against all 470 answers of that sweep: it flagged exactly the 3 known q13 failures, with no false alarms after one refinement to ignore follow-up offers ("let me know if you'd like reorder recommendations").
 
-**Prompt wording and position matter.** Two prompt variants were tried and rejected before rule 3a. A restructured prompt with the same rules at about half the length performed clearly worse: the agent skipped the mandatory memory search far more often once the emphatic wording was replaced with plain instructions. The same reorder rule placed at the end of the prompt fixed `think_on` but not `think_off`; moving it up, right after rule 3, fixed both q05 and q13 in a targeted rerun. The original wording was kept, with only rule 3a added.
-
-**Findings (final sweep)**
-
-- **Thinking mode still completes more tasks.** `think_on` reached pass@1 1.00 on every shape; all remaining systematic failures (q13, q29) happen only with `think_off`. The same pattern appeared in every sweep.
-- **Skipping `suggest_reorder` is reduced, not solved.** q13 still failed 3 of 5 `think_off` runs, recommending a reorder from stock-risk and demand data without the tool that computes the quantity.
-- **Memory-first slips in longer conversations.** On the third turn of q29, `think_off` skipped `search_memory` in all 5 runs, unchanged from the baseline.
-- **The category resolver rescues malformed arguments.** In q04 `think_off`, the model passed `belezasaude` instead of `beleza_saude` in all 5 runs (parameter accuracy 0.83 for that shape); the resolver mapped it to the real category and every run still completed.
-- **Missing citations cluster on one question.** q19 `think_on` omitted `[T#]` tags in 4 of 5 runs, which explains the 0.93 adherence for compound `think_on`.
-- **Memory retrieval varies between sweeps.** Retrieval recall on memory follow-ups was 1.0 in both modes in the final sweep, against 0.9 / 0.4 in the baseline, where a query with the exact seller ID failed to find that seller's memory (q28, 3 of 5 `think_on` runs). Retrieval code did not change, so this is run-to-run variance in similarity search, not a fix. Precision stays low (0.46–0.50): irrelevant memories surface but are ignored.
-- **Faithfulness is lowest on compound `think_off` (0.86), driven mostly by one judge error.** q13 `think_off` scored 0.55 because the judge read category-filtered regional figures as all-category totals; the tool call was filtered to that category, so the answer was faithful to its data. The real problem with that answer is the missing `suggest_reorder` call, which the reorder guardrail flags and the judge doesn't. Low judge scores need checking against the tool trace: the judge is uncalibrated.
-- **Thinking mode lowers answer relevancy** (0.83 against 0.88–0.96 for `think_off` on the same shapes): `think_on` answers tend to include extra material. One judge on run 0 only, so treat this as indicative.
-- **Earlier one-off failures did not recur.** q12 and q16, which each failed 1 of 5 runs in the baseline (q16 through the parse error above), passed every run.
-- **Error recovery was not exercised.** No data-tool call failed in 350 runs, so the recovery metric has no data.
+**Prompt wording and position matter.** A restructured prompt with the same rules at about half the length performed clearly worse: the agent skipped the mandatory memory search far more often once the emphatic wording was replaced with plain instructions. The reorder rule placed at the end of the prompt fixed `think_on` but not `think_off`; moving it up, right after rule 3, fixed both q05 and q13 in a targeted rerun.
 
 **Reading the judge scores**
 
-- Faithfulness is left out for out-of-domain turns, which have no retrieved context.
-- Answer relevancy is low on correct refusals by design, so out-of-domain turns are excluded from it too. The deterministic decline check covers them instead.
+- Faithfulness and answer relevancy are left out for out-of-domain turns: there is no retrieved context, and a correct refusal reads as "irrelevant". The deterministic decline check covers them.
 - Contextual relevancy measures how much of the tool output was relevant (noise), not answer quality.
-- When a tool result exceeds the judge's budget, the judge sees at most 10 rows per result (the tools return 10), with rows the answer cites kept first. Such turns are flagged `context_truncated`; none were in the final scoring run.
-- An earlier scoring pass showed the judge only 5 rows per result; correct figures from rows 6–10 were then marked as fabricated (q13 scored 0.36). The cap was raised to 10 and all turns were re-scored.
-- Judge calls can occasionally fail with malformed JSON (0 of 94 turns in the final scoring run); failures are retried once and otherwise recorded as unscored, never as 0.
-- The judge was not calibrated against human labels, so treat its scores as indicative and check low scores against the tool trace.
+- The judge sees tool results, not tool arguments, so facts derived from arguments (such as "last 10 years" from a 3650-day lookback) can be marked unsupported.
+- It is strict about paraphrase: restating "no seller data" as "no delivery performance data" scored 0.
+- When a tool result exceeds the judge's budget, the judge sees at most 10 rows per result, with rows the answer cites kept first. An earlier pass with 5 rows marked correct figures from rows 6–10 as fabricated (q13 scored 0.36); everything was re-scored.
+- Judge calls can occasionally fail with malformed JSON (0 of 114 turns in the final run); failures are retried once and otherwise recorded as unscored, never as 0.
+- The judge is uncalibrated against human labels. Every low score quoted above was checked against the tool trace; treat the rest as indicative.
 
 **Reproduce**
 
 ```bash
-uv run python eval/run_eval_v2.py both 5          # 350 runs, about 30 min on a GPU Ollama host
+uv run python eval/run_eval_v2.py both 5                       # shipped defaults, about 40 min on a GPU Ollama host
+MEMORY_FIRST=0 GUARDRAIL_REPAIR=0 EVAL_LABEL=base \
+  uv run python eval/run_eval_v2.py both 5                     # baseline for comparison
 f=$(ls -t eval/results/v2_*.jsonl | grep -v deepeval | head -1)
-uv run python eval/metrics_v2.py "$f"             # deterministic table
-uv run python eval/deepeval_score_v2.py "$f"      # judge scores (run 0 of each question; add --all for every run)
+uv run python eval/metrics_v2.py "$f"                          # deterministic table
+uv run python eval/deepeval_score_v2.py "$f"                   # judge (run 0 of each question; about 1.5 h; --all for every run)
 ```
-
-Each sweep also saves the question set next to its results. Ground truth is computed live from the database by `eval/ground_truth.py`.
 
 ### Evaluation v1 (original tools and prompt)
 
@@ -295,15 +325,16 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 
 **Agent behaviour**
 
-- **🏷️ Citations and memory use are model behaviour.** Guardrails flag missing citations and reorder advice given without `suggest_reorder`, but only report them; they don't block or correct the answer. Rule 3a reduced `suggest_reorder` skips, but q13 still fails 3 of 5 `think_off` runs.
+- **🏷️ Guardrails repair only tool contracts.** Broken contracts (such as reorder advice without `suggest_reorder`) trigger one retry. Other issues (missing citations, uncited results) are logged and shown in traces but not corrected.
+- **🧠 Memory-first runs on keyword match.** It also fires on statements that mention a topic word (q37's opening "…category"), adding an unneeded `search_memory` call, and it led the model to decline q10's numeric category.
 - **🔍 Citation checks are presence-only, not semantic.** They can't detect a citation that misdescribes what a tool returned; judge faithfulness is the complement.
-- **🧠 Memory search is similarity-based.** It can miss a memory even when the query contains the exact ID, and can surface memories about other entities.
+- **🧠 Memory search is similarity-based by default.** It can miss a memory even when the query contains the exact ID (exact matching is available behind `HYBRID_MEMORY`), and can surface memories about other entities.
 - **📉 "Worst delays" is ambiguous.** It can mean late % or days late; `get_delivery_performance` ranks by late %.
 
 **Data and tools**
 
-- **📦 "Stockout risk" means sales velocity.** The dataset has no inventory levels. `check_stock_risk` ranks by units sold and groups by product, so a "category" figure is really the top product's volume.
-- **🗄️ Olist-specific tools.** The tools assume the Olist schema and hard-coded thresholds (for example `>= 50` units for HIGH risk, `>= 10` orders per seller). Other datasets would need a schema adapter.
+- **📦 "Stockout risk" means sales velocity.** The dataset has no inventory levels. `check_stock_risk` ranks by units sold and groups by product, so a "category" figure is really the top product's volume. Rewording its description to say so made results worse (see Experiments), so the wording is unchanged.
+- **🗄️ Olist-specific tools.** The tools assume the Olist schema and hard-coded thresholds (for example `>= 50` units for HIGH risk, `>= 10` orders per seller). Other datasets would need a schema adapter and their own `guardrail_rules.yaml`.
 
 **App and deployment**
 
@@ -317,18 +348,20 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 
 **Evaluation**
 
-- **⚖️ The judge (`qwen3.8:27b`) was not calibrated** against human labels, and it can misread a tool result (see the q13 finding). It runs with thinking disabled, because thinking mode sometimes returned empty replies.
+- **⚖️ The judge (`qwen3.8:27b`) was not calibrated** against human labels. It penalises paraphrase, doesn't see tool arguments, and has misread tool results (see "Reading the judge scores"). It runs with thinking disabled, because thinking mode sometimes returned empty replies.
+- **🐢 Judging is slow.** About 1.5 hours per configuration for 114 turns, so only reported configurations are judged.
 - **🧪 Judge scoring needs a GPU Ollama host.** It falls back to Groq otherwise, with reduced reliability.
 
 ---
 
 ## Roadmap
 
-- Send the model back to call `suggest_reorder` when the reorder guardrail fires (detection is in place; enforcement still to do)
-- Enforce memory-first in the graph (call `search_memory` before the first data tool), since q29 `think_off` still skips it
-- Reword the `check_stock_risk` description from "risk of stockout" to sales velocity, to match the no-inventory rule
-- Hybrid memory retrieval: exact matching on IDs plus similarity search
-- Rolling context window with a deterministic digest for long conversations (module and tests built in `context.py`, not yet wired into the graph; pending an A/B sweep)
+- Tighten the memory-first trigger to questions, not statements, and handle q10's numeric category
+- Show tool arguments to the judge, so facts derived from them aren't flagged
+- Improve the context window's importance filter (it missed "we mainly sell …") and retest on longer conversations
+- Build the prompt's tool list from the tool objects, so descriptions can't drift
+- Numeric grounding as a runtime check (dataset-independent)
+- User-configurable tool contracts for bring-your-own-data (`GUARDRAIL_RULES` already supported)
 - Content-safety pass and adversarial red-teaming
 - Per-session memory namespaces and data isolation
 - Judge calibration against hand-labelled answers
