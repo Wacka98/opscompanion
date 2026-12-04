@@ -1,10 +1,13 @@
 """
 Eval v2: n repeats per question per mode, deterministic trajectory/tool/outcome
-metrics, per-run OpenTelemetry attributes. Writes a NEW timestamped file.
+metrics, per-run OpenTelemetry spans and Phoenix annotations. Writes a NEW
+timestamped file.
 Usage: python eval/run_eval_v2.py [both|think_off|think_on] [N] [q01,q02,...]
+Label a sweep with EVAL_LABEL=<name>; switches are read from the environment.
 """
 import json, re, sys, time
 import os
+import contextvars
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +19,8 @@ from langchain_core.messages import HumanMessage, AIMessage
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
+import graph as _graph
+import tools as _tools
 from graph import GRAPH, RECURSION_LIMIT, BACKEND
 from guardrails import verify_response
 from run_eval import _install_eval_memory_store, RESULTS_DIR
@@ -23,6 +28,7 @@ from eval_questions import CATEGORIES
 from eval_questions_v2 import QUESTIONS
 import trace_metrics as tm
 from ground_truth import must_contain, MUST_NOT_CONTAIN
+from phoenix_annotations import span_id_of, log_annotations
 
 CALL_TIMEOUT = 300
 tracer = trace.get_tracer("opscompanion.eval")
@@ -31,7 +37,10 @@ _pool = ThreadPoolExecutor(max_workers=1)
 
 def invoke_with_timeout(state_input):
     global _pool
-    fut = _pool.submit(GRAPH.invoke, state_input, {"recursion_limit": RECURSION_LIMIT})
+    # copy_context: the agent's spans run in the worker thread but stay
+    # children of the current eval.turn span in Phoenix.
+    fut = _pool.submit(contextvars.copy_context().run, GRAPH.invoke, state_input,
+                       {"recursion_limit": RECURSION_LIMIT})
     try:
         return fut.result(timeout=CALL_TIMEOUT)
     except FutTimeout:
@@ -82,24 +91,69 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
         "guardrail": {
             "invalid_citations": bool(getattr(ver, "invalid_citations", None)),
             "orphaned_results": bool(getattr(ver, "orphaned_results", None)),
+            "contract_violations": bool(getattr(ver, "contract_violations", None)),
         } if ver else None,
     }
     rec = {"turn_content": turn["content"], "called_tools": [c["name"] for c in calls],
-        "expected_tool_calls": expected, "tool_refs": result.get("tool_refs", {}),
-        "expect_empty": expect_empty, "in_domain": in_domain,
-        "final_answer": answer, "completed": completed, "metrics": metrics}
+           "expected_tool_calls": expected, "tool_refs": result.get("tool_refs", {}),
+           "expect_empty": expect_empty, "in_domain": in_domain,
+           "final_answer": answer, "completed": completed, "metrics": metrics}
     return rec, new
+
+
+def _trace_turn(span, rec):
+    """Copy a turn's metrics onto its span, and remember the span ID so the
+    code metrics and the judge scores can be attached to it as annotations."""
+    rec["span_id"] = span_id_of(span)
+    span.set_attribute("eval.completed", bool(rec.get("completed")))
+    if "error" in rec:
+        span.set_attribute("eval.error", rec["error"][:500])
+        span.set_status(Status(StatusCode.ERROR, rec["error"][:200]))
+        return
+    m = rec["metrics"]
+    span.set_attribute("eval.called_tools", rec["called_tools"])
+    span.set_attribute("eval.expected_tools", rec["expected_tool_calls"])
+    flat = {
+        "tool_precision": m["tool_selection"]["precision"],
+        "tool_recall": m["tool_selection"]["recall"],
+        "param_accuracy": m["param_accuracy"],
+        "id_grounding": m["id_grounding"],
+        "numeric_grounding": m["numeric_grounding"]["score"],
+        "error_failures": m["error_recovery"]["failures"],
+        "error_recovered": m["error_recovery"]["recovered"],
+        "retrieval_recall": (m["retrieval"] or {}).get("recall"),
+        "retrieval_precision": (m["retrieval"] or {}).get("precision"),
+        "must_contain_ok": m["must_contain"]["ok"],
+    }
+    flat.update({f"adherence.{k}": v for k, v in m["adherence"].items()})
+    flat.update({f"guardrail.{k}": v for k, v in (m.get("guardrail") or {}).items()})
+    for k, v in flat.items():
+        if v is not None:
+            span.set_attribute(f"eval.{k}", v)
+    span.set_status(Status(StatusCode.OK if rec["completed"] else StatusCode.ERROR))
 
 
 def run_question(question, thinking, run_idx, mode_label):
     with tracer.start_as_current_span("eval.question") as span:
+        span.set_attribute("openinference.span.kind", "CHAIN")
         span.set_attribute("eval.question_id", question["id"])
         span.set_attribute("eval.mode", mode_label)
         span.set_attribute("eval.run", run_idx)
         span.set_attribute("eval.backend", BACKEND)
+        span.set_attribute("eval.sweep", os.getenv("EVAL_LABEL", ""))
         history, saved, turns = [], [], []
         for i, turn in enumerate(question["turns"]):
-            rec, new = run_turn(question["id"], i, turn, history, saved, thinking)
+            # One span per turn, carrying all of that turn's metrics. The agent's
+            # own spans (LLM and tool calls) nest underneath it.
+            with tracer.start_as_current_span(
+                    "eval.turn", attributes={"openinference.span.kind": "CHAIN",
+                                             "eval.sweep": os.getenv("EVAL_LABEL", ""),
+                                             "eval.question_id": question["id"],
+                                             "eval.turn_index": i,
+                                             "eval.mode": mode_label,
+                                             "eval.run": run_idx}) as tspan:
+                rec, new = run_turn(question["id"], i, turn, history, saved, thinking)
+                _trace_turn(tspan, rec)
             turns.append(rec)
             if new is None:
                 break
@@ -115,6 +169,31 @@ def run_question(question, thinking, run_idx, mode_label):
             "run": run_idx, "backend": BACKEND, "completed": completed, "turns": turns}
 
 
+def _annotation_rows(results_path):
+    """Code metrics per turn, as Phoenix annotation rows."""
+    rows = []
+    for line in open(results_path):
+        res = json.loads(line)
+        for t in res["turns"]:
+            sid, m = t.get("span_id"), t.get("metrics")
+            if not sid:
+                continue
+            ok = bool(t.get("completed"))
+            rows.append({"span_id": sid, "name": "completed",
+                         "score": 1.0 if ok else 0.0, "label": "pass" if ok else "fail"})
+            if not m:
+                continue
+            adh = all(v for v in m["adherence"].values() if v is not None)
+            rows.append({"span_id": sid, "name": "adherence",
+                         "score": 1.0 if adh else 0.0, "label": "pass" if adh else "fail"})
+            for name, v in (("tool_precision", m["tool_selection"]["precision"]),
+                            ("tool_recall", m["tool_selection"]["recall"]),
+                            ("numeric_grounding", m["numeric_grounding"]["score"])):
+                if v is not None:
+                    rows.append({"span_id": sid, "name": name, "score": v})
+    return rows
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "both"
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 5
@@ -125,27 +204,49 @@ def main():
     store = _install_eval_memory_store()
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    FLAGS = ["GUARDRAIL_REPAIR", "MEMORY_FIRST", "STOCK_DESC_V2", "HYBRID_MEMORY", "CONTEXT_MGMT"]
+    # The switch values actually in effect, defaults included (not just what is set
+    # in the environment): MEMORY_FIRST and GUARDRAIL_REPAIR default to on.
+    switches = {
+        "GUARDRAIL_REPAIR": _graph.GUARDRAIL_REPAIR,
+        "MEMORY_FIRST": _graph.MEMORY_FIRST,
+        "CONTEXT_MGMT": _graph.CONTEXT_MGMT,
+        "STOCK_DESC_V2": _tools.STOCK_DESC_V2,
+        "HYBRID_MEMORY": os.getenv("HYBRID_MEMORY") == "1",   # read per call in memory_store
+    }
     sweep_label = os.getenv("EVAL_LABEL", "")
     out = RESULTS_DIR / f"v2_{BACKEND}_{stamp}{'_' + sweep_label if sweep_label else ''}.jsonl"
 
-    (RESULTS_DIR / f"{out.stem}.config.json").write_text(
-        json.dumps({f: os.getenv(f, "0") for f in FLAGS}, indent=2))
+    (RESULTS_DIR / f"{out.stem}.config.json").write_text(json.dumps(switches, indent=2))
     (RESULTS_DIR / f"{out.stem}.questions.json").write_text(json.dumps(qs, indent=2))
     gt = {f"{q['id']}:{i}": must_contain(q["id"], i)
           for q in qs for i in range(len(q["turns"]))}
     (RESULTS_DIR / f"{out.stem}.ground_truth.json").write_text(json.dumps(gt, indent=2))
     print(f"Writing {out}  ({len(qs)} questions x {len(modes)} modes x {n} runs)")
 
-    with open(out, "w") as f:
+    done = {"think_off": [], "think_on": []}
+    with tracer.start_as_current_span(
+            "eval.sweep", attributes={"openinference.span.kind": "CHAIN",
+                                      "eval.sweep": sweep_label, "eval.backend": BACKEND,
+                                      "eval.results_file": out.name, "eval.questions": len(qs),
+                                      "eval.runs": n,
+                                      **{f"eval.switch.{k}": v for k, v in switches.items()}}) as sweep_span, \
+         open(out, "w") as f:
         for thinking in modes:
             mode_label = "think_on" if thinking else "think_off"
             for q in qs:
                 for r in range(n):
                     store.reset_collection()               # isolate memory per run
                     print(f"  [{mode_label}] {q['id']} run {r + 1}/{n}", flush=True)
-                    f.write(json.dumps(run_question(q, thinking, r, mode_label)) + "\n")
+                    res = run_question(q, thinking, r, mode_label)
+                    done[mode_label].append(res["completed"])
+                    f.write(json.dumps(res) + "\n")
                     f.flush()
+        for mode_label, xs in done.items():
+            if xs:
+                sweep_span.set_attribute(f"eval.pass_at_1.{mode_label}", sum(xs) / len(xs))
+
+    # Code metrics as Phoenix annotations on each eval.turn span
+    log_annotations(_annotation_rows(out), "CODE")
     print("Done.")
 
 

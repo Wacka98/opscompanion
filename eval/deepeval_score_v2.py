@@ -1,15 +1,28 @@
+"""
+Judge scores (DeepEval) for one v2 sweep file. Scores run 0 of each question
+(add --all for every run), writes deepeval_scores_<sweep>.jsonl, and attaches
+the scores to the sweep's eval.turn spans in Phoenix as LLM annotations.
+Usage: python eval/deepeval_score_v2.py [results.jsonl] [--all]
+"""
 import json, re, sys, time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import deepeval_score as ds   # sets up tracing and the judge on import
 import ollama
 from deepeval.models import DeepEvalBaseLLM
 from deepeval.metrics import (FaithfulnessMetric, ContextualRelevancyMetric,
                               AnswerRelevancyMetric, ToolCorrectnessMetric)
+from opentelemetry import trace
+
+from phoenix_annotations import log_annotations
 
 RESULTS = ds.RESULTS_DIR
 MAX_CTX_CHARS = 4000          # keep judge input small; tune to your judge
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
-MAX_ROWS = 10     # rows per tool result handed to the judge
+MAX_ROWS = 10                 # rows per tool result handed to the judge (the tools return 10)
+
 
 class NoThinkOllama(DeepEvalBaseLLM):
     """Judge that calls Ollama with think=False, so the reply is never empty
@@ -59,6 +72,7 @@ if ds.deepeval_backend == "ollama":
     ds.answer_relevancy = AnswerRelevancyMetric(model=_judge, threshold=_t)
     ds.tool_correctness = ToolCorrectnessMetric(model=_judge, threshold=_t)
 
+
 def prune_context(chunks, answer, budget=MAX_CTX_CHARS, max_rows=MAX_ROWS):
     """Cap rows per result (cited rows first) and total size. Returns (chunks, was_truncated)."""
     cited = set(HEX32.findall(answer))
@@ -91,11 +105,16 @@ def prune_context(chunks, answer, budget=MAX_CTX_CHARS, max_rows=MAX_ROWS):
 
 
 def prune_refs(tool_refs, answer):
-    """tool_refs values are dicts {"tool_name", "args", "content"}: prune only "content"."""
+    """tool_refs values are dicts {"tool_name", "args", "content"}. Prunes "content",
+    then prefixes each result with the tool call itself, so the judge can see
+    arguments (e.g. days_lookback=3650 behind "last 10 years")."""
     keys = list(tool_refs)
     chunks = [str(tool_refs[k].get("content", "")) for k in keys]
     pruned, truncated = prune_context(chunks, answer)
-    out = {k: {**tool_refs[k], "content": c} for k, c in zip(keys, pruned)}
+    out = {k: {**tool_refs[k],
+               "content": f"Tool call: {tool_refs[k].get('tool_name', '?')}"
+                          f"({json.dumps(tool_refs[k].get('args', {}))})\nResult: {c}"}
+           for k, c in zip(keys, pruned)}
     return out, truncated
 
 
@@ -113,16 +132,34 @@ def main(path, all_runs=False):
     recs = [json.loads(l) for l in open(path) if l.strip()]
     out_path = RESULTS / f"deepeval_scores_{path.stem}.jsonl"
     n = trunc = errs = 0
-    with open(out_path, "w") as out:
+    sums, judge_rows = {}, []
+    with ds.tracer.start_as_current_span(
+            "eval.judge_run", attributes={"openinference.span.kind": "EVALUATOR",
+                                          "eval.results_file": path.name}) as run_span, \
+         open(out_path, "w") as out:
         for r in recs:
             if not all_runs and r.get("run", 0) != 0:
                 continue
             for i, t in enumerate(r["turns"]):
                 if "error" in t or not t.get("final_answer"):
                     continue
-                print(f"  scoring {r['id']} run {r['run']} turn {i}", flush=True)
+                mode = "think_on" if r["thinking"] else "think_off"
+                print(f"  scoring {r['id']} {mode} run {r['run']} turn {i}", flush=True)
                 refs, truncated = prune_refs(t.get("tool_refs", {}), t["final_answer"])
-                s = score_with_retry(t, r, i, refs)
+                with ds.tracer.start_as_current_span(
+                        "eval.judge_turn", attributes={"openinference.span.kind": "EVALUATOR",
+                                                       "eval.question_id": r["id"], "eval.mode": mode,
+                                                       "eval.turn_index": i, "eval.shape": r["shape"]}) as jspan:
+                    s = score_with_retry(t, r, i, refs)
+                    for m in ("faithfulness", "answer_relevancy", "contextual_relevancy"):
+                        if isinstance(s.get(m), (int, float)):
+                            jspan.set_attribute(f"eval.{m}", s[m])
+                            sums.setdefault(m, []).append(s[m])
+                            if t.get("span_id"):   # attach to the sweep's eval.turn span
+                                judge_rows.append({"span_id": t["span_id"], "name": m, "score": s[m]})
+                    if any(k.endswith("_error") for k in s):
+                        jspan.set_status(trace.Status(trace.StatusCode.ERROR, "judge error"))
+
                 trunc += truncated
                 errs += any(k.endswith("_error") for k in s)
                 out.write(json.dumps({
@@ -131,8 +168,16 @@ def main(path, all_runs=False):
                     "context_truncated": truncated,
                     "expect_empty": t.get("expect_empty", False),
                     "in_domain": t.get("in_domain", True), **s}) + "\n")
+                out.flush()
                 n += 1
                 time.sleep(ds.DEEPEVAL_CALL_PACING_SECONDS)
+
+        for m, xs in sums.items():
+            run_span.set_attribute(f"eval.mean_{m}", sum(xs) / len(xs))
+        run_span.set_attribute("eval.turns_scored", n)
+        run_span.set_attribute("eval.judge_errors", errs)
+
+    log_annotations(judge_rows, "LLM")
     print(f"Scored {n} turns -> {out_path}  (context truncated: {trunc}, judge errors: {errs})")
 
 

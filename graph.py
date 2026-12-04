@@ -2,6 +2,7 @@ import os
 import json
 import re
 import uuid
+import contextvars
 from context import prepare_context
 from dotenv import load_dotenv
 
@@ -120,7 +121,7 @@ def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOU
     """Application-level timeout that doesn't depend on the client library's
     own timeout param being correctly wired. The abandoned thread keeps
     running until the process exits, which is acceptable for a batch eval."""
-    future = _llm_executor.submit(llm.invoke, messages)
+    future = _llm_executor.submit(contextvars.copy_context().run, llm.invoke, messages)
     try:
         return future.result(timeout=timeout)
     except FutureTimeoutError:
