@@ -3,10 +3,10 @@ from collections import Counter
 from math import comb
 from langchain_core.messages import AIMessage, ToolMessage
 from ground_truth import MUST_NOT_CONTAIN
+from tool_registry import MEMORY_TOOLS as MEM_TOOLS
 
 TAG = re.compile(r"^\[[TM]\d+\]\s*")
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
-MEM_TOOLS = {"search_memory", "save_memory"}
 THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 def tool_calls(msgs):
@@ -139,7 +139,7 @@ def numeric_grounding(answer, calls, question_text=""):
     bad = [n for n in nums if n not in ctx]
     return {"ungrounded": bad[:10],
             "score": (1 - len(bad) / len(nums)) if nums else None}
-            
+
 # ---- trajectory stability across repeats --------------------------------
 def stability(seqs):
     if not seqs:

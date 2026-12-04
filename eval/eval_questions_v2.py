@@ -1,5 +1,6 @@
 import copy
 from eval_questions import QUESTIONS as V1, CATEGORIES, SELLERS  # noqa: F401
+from tool_registry import DATA_TOOLS
 
 QUESTIONS = copy.deepcopy(V1)
 _by_id = {q["id"]: q for q in QUESTIONS}
@@ -49,8 +50,6 @@ QUESTIONS += [
 ]
 
 
-DATA_TOOLS = {"check_stock_risk", "get_delivery_performance", "analyze_supplier_quality",
-              "get_regional_demand", "suggest_reorder"}
 for q in QUESTIONS:
     for t in q["turns"]:
         exp = t.get("expected_tool_calls", [])

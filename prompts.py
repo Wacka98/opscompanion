@@ -2,7 +2,9 @@ import os
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from guardrail_rules import load_contracts
+from tool_registry import prompt_tool_list
 
+TOOLS = prompt_tool_list()
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 

@@ -31,6 +31,7 @@ from rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from guardrails import verify_response, log_verification
 from memory_store import MemoryStore
 from backend_selector import resolve_backend
+from tool_registry import is_memory_tool
 
 _memory_store = MemoryStore()
 GROQ_API_KEY_1 = os.environ.get("GROQ_API_KEY")
@@ -322,7 +323,7 @@ def tool_node(state: AgentState):
     for tc in tool_calls:
         print(f"[tool_node] calling {tc['name']}({tc['args']})")
 
-        prefix = "M" if tc["name"] in ("save_memory", "search_memory") else "T"
+        prefix = "M" if is_memory_tool(tc["name"]) else "T"
         ref_id = f"{prefix}{next_index}"
         next_index += 1
 
