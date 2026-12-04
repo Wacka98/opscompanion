@@ -30,3 +30,4 @@ eval/sweep.log
 eval/results/archive/
 eval/overnight.log
 eval/*.log
+*.code-workspace
