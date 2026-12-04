@@ -14,6 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from observability import setup_tracing
+setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage
 from opentelemetry import trace
