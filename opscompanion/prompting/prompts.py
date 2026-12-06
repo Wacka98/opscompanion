@@ -1,4 +1,5 @@
 import os
+from opscompanion.settings import enabled
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from opscompanion.guardrails.guardrail_rules import load_contracts
@@ -26,7 +27,7 @@ TOOLS = [
     {"name": "search_memory",            "description": "Check long-term memory for prior decisions (read-only)"},
 ]
 
-if os.getenv("STOCK_DESC_V2") == "1":
+if enabled("STOCK_DESC_V2"):
     for t in TOOLS:
         if t["name"] == "check_stock_risk":
             t["description"] = "Rank products by sales velocity (units sold) by category"
@@ -44,7 +45,7 @@ def build_system_prompt(
         tools=tools if tools is not None else TOOLS,
         max_categories=max_categories,
         contracts=load_contracts(),
-        sales_velocity_wording=os.getenv("STOCK_DESC_V2") == "1",
+        sales_velocity_wording=enabled("STOCK_DESC_V2"),
     ).strip()
 
 

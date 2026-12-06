@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opscompanion.observability import setup_tracing
+from opscompanion.settings import snapshot
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage
@@ -231,13 +232,7 @@ def main():
 
     # The switch values actually in effect, defaults included (not just what is set
     # in the environment): MEMORY_FIRST and GUARDRAIL_REPAIR default to on.
-    switches = {
-        "GUARDRAIL_REPAIR": _graph.GUARDRAIL_REPAIR,
-        "MEMORY_FIRST": _graph.MEMORY_FIRST,
-        "CONTEXT_MGMT": _graph.CONTEXT_MGMT,
-        "STOCK_DESC_V2": _tools.STOCK_DESC_V2,
-        "HYBRID_MEMORY": os.getenv("HYBRID_MEMORY") == "1",   # read per call in memory_store
-    }
+    switches = snapshot()
     sweep_label = os.getenv("EVAL_LABEL", "")
     out = RESULTS_DIR / f"v2_{BACKEND}_{stamp}{'_' + sweep_label if sweep_label else ''}.jsonl"
 

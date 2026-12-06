@@ -1,4 +1,5 @@
 import json
+from opscompanion.settings import enabled
 import difflib
 import re
 import os
@@ -55,7 +56,7 @@ ORDER  BY {order_by}
 LIMIT  :top_n
 """
 
-STOCK_DESC_V2 = os.getenv("STOCK_DESC_V2") == "1"
+STOCK_DESC_V2 = enabled("STOCK_DESC_V2")
 STOCK_RISK_DESCRIPTION_V2 = (
     "Rank products in a category by recent sales velocity (units sold) and label each "
     "HIGH, MEDIUM or LOW. There is no inventory data: this measures demand, not stock levels.\n"
