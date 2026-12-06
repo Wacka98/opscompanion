@@ -61,7 +61,7 @@ Two ways to run it. Both need the Olist database, which isn't in the repo (see "
 The Olist dataset is not included (CC BY-NC-SA 4.0).
 
 1. Download the [Olist dataset from Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) and put the CSV files in `data/raw/`.
-2. Build the SQLite database once on your machine: `uv run python setup_db.py` (this needs the install in Option B, step 1).
+2. Build the SQLite database once on your machine: `uv run python scripts/setup_db.py` (this needs the install in Option B, step 1).
 3. Verify: `uv run python db.py`
 
 The Docker container mounts `./data` read-only, so `data/olist.db` must exist on the host before you start it.
