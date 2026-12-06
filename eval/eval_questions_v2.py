@@ -50,6 +50,26 @@ QUESTIONS += [
 ]
 
 
+
+# Long threads (15 turns): a fact stated in turn 1 must be used in turn 15.
+_middle = [copy.deepcopy(q["turns"][0]) for q in QUESTIONS
+           if q["shape"] in ("single_tool", "compound_multi_tool")
+           and q["id"] not in ("q06", "q08", "q09", "q10", "q18")][:13]
+assert len(_middle) == 13, f"only {len(_middle)} middle turns available"
+QUESTIONS += [
+    {"id": "q38", "shape": "long_thread", "turns": [
+        {"content": "For context: my team is responsible for the RJ region.", "expected_tool_calls": []},
+        *copy.deepcopy(_middle),
+        {"content": "Show delivery performance for sellers in my team's region.",
+         "expected_tool_calls": ["get_delivery_performance"]},
+    ]},
+    {"id": "q39", "shape": "long_thread", "turns": [
+        {"content": "Our main category is beleza_saude.", "expected_tool_calls": []},
+        *copy.deepcopy(_middle),
+        {"content": "Suggest a reorder for our main category.", "expected_tool_calls": ["suggest_reorder"]},
+    ]},
+]
+
 for q in QUESTIONS:
     for t in q["turns"]:
         exp = t.get("expected_tool_calls", [])
