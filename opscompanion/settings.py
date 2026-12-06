@@ -8,10 +8,10 @@ import os
 SWITCHES = {
     "MEMORY_FIRST": True,
     "GUARDRAIL_REPAIR": True,
-    "CONTEXT_MGMT": False,
+    "CONTEXT_MGMT": True,
     "HYBRID_MEMORY": False,
     "STOCK_DESC_V2": False,
-    "CONTEXT_ACK": False,
+    "CONTEXT_ACK": True,
     "EVAL_FULL_HISTORY": False,
 }
 
