@@ -3,7 +3,8 @@ import contextvars
 import pandas as pd
 from sqlalchemy import create_engine, text
 
-DEFAULT_DB_PATH = "data/olist.db"
+from opscompanion.paths import DATA_DIR
+DEFAULT_DB_PATH = str(DATA_DIR / "olist.db")
 
 
 def make_engine(path: str):

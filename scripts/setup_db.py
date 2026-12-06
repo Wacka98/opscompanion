@@ -1,9 +1,11 @@
+from pathlib import Path
 import os
 import pandas as pd
 from sqlalchemy import create_engine, text
 
-RAW_DIR  = "data/raw"
-DB_PATH  = "data/olist.db"
+ROOT     = Path(__file__).resolve().parent.parent
+RAW_DIR  = str(ROOT / "data" / "raw")
+DB_PATH  = str(ROOT / "data" / "olist.db")
 ENGINE   = create_engine(f"sqlite:///{DB_PATH}")
 
 # Map CSV filename → table name
@@ -19,7 +21,7 @@ CSV_MAP = {
 }
 
 def load_all():
-    os.makedirs("data/raw", exist_ok=True)
+    os.makedirs(RAW_DIR, exist_ok=True)
     for fname, tname in CSV_MAP.items():
         fpath = os.path.join(RAW_DIR, fname)
         if not os.path.exists(fpath):
