@@ -1,4 +1,5 @@
 import os
+from opscompanion.settings import enabled
 import re
 from qdrant_client import QdrantClient
 from qdrant_client.models import (Distance, VectorParams, PointStruct,
@@ -95,7 +96,7 @@ class MemoryStore:
         texts = [h.payload["text"] for h in hits if h.score >= min_score]
         # Hybrid (HYBRID_MEMORY=1): memories containing an exact ID from the
         # query go first, since embeddings are poor at matching 32-char IDs.
-        if exact_ids and os.getenv("HYBRID_MEMORY") == "1":
+        if exact_ids and enabled("HYBRID_MEMORY"):
             ids = set(HEX32.findall(query.lower()))
             if ids:
                 points, _ = self.client.scroll(

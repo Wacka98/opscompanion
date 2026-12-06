@@ -1,6 +1,7 @@
 """Tool registry: what the project knows about each tool (kind, prompt summary),
 loaded from templates/tool_registry.yaml. graph.TOOLS must match it (tested)."""
 import os
+from opscompanion.settings import enabled
 from pathlib import Path
 
 import yaml
@@ -17,7 +18,7 @@ DATA_TOOLS = {t["name"] for t in REGISTRY if t["kind"] == "data"}
 def prompt_tool_list(sales_velocity_wording: bool | None = None) -> list[dict]:
     """[{"name", "description"}] for the system prompt, in registry order."""
     if sales_velocity_wording is None:
-        sales_velocity_wording = os.getenv("STOCK_DESC_V2") == "1"
+        sales_velocity_wording = enabled("STOCK_DESC_V2")
     return [{"name": t["name"],
              "description": (t.get("summary_sales_velocity")
                              if sales_velocity_wording and t.get("summary_sales_velocity")

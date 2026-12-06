@@ -1,4 +1,5 @@
 import os
+from opscompanion.settings import enabled
 import json
 import re
 import uuid
@@ -111,9 +112,9 @@ class AgentState(TypedDict):
 
 _llm_executor = ThreadPoolExecutor(max_workers=4)
 LLM_CALL_HARD_TIMEOUT = int(os.environ.get("LLM_CALL_HARD_TIMEOUT", "180"))
-GUARDRAIL_REPAIR = os.environ.get("GUARDRAIL_REPAIR", "1") == "1"
-MEMORY_FIRST = os.environ.get("MEMORY_FIRST", "1") == "1"
-CONTEXT_MGMT = os.environ.get("CONTEXT_MGMT") == "1"
+GUARDRAIL_REPAIR = enabled("GUARDRAIL_REPAIR")
+MEMORY_FIRST = enabled("MEMORY_FIRST")
+CONTEXT_MGMT = enabled("CONTEXT_MGMT")
 MEMORY_TOPICS = re.compile(
     r"\b(supplier|seller|deliver|reorder|re-order|stock|categor|demand|sales)", re.IGNORECASE)
 STATEMENT_START = re.compile(
