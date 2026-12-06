@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opscompanion.observability import setup_tracing
 from opscompanion.settings import snapshot
+from opentelemetry.context import Context
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage
@@ -32,7 +33,7 @@ from eval_questions import CATEGORIES
 from eval_questions_v2 import QUESTIONS
 import trace_metrics as tm
 from ground_truth import must_contain, MUST_NOT_CONTAIN
-from phoenix_annotations import span_id_of, log_annotations
+from phoenix_annotations import span_id_of, log_annotations, trace_id_of, log_trace_annotations
 
 CALL_TIMEOUT = 300
 tracer = trace.get_tracer("opscompanion.eval")
@@ -109,6 +110,7 @@ def _trace_turn(span, rec):
     """Copy a turn's metrics onto its span, and remember the span ID so the
     code metrics and the judge scores can be attached to it as annotations."""
     rec["span_id"] = span_id_of(span)
+    rec["trace_id"] = trace_id_of(span)
     span.set_attribute("eval.completed", bool(rec.get("completed")))
     if "error" in rec:
         span.set_attribute("eval.error", rec["error"][:500])
@@ -138,7 +140,7 @@ def _trace_turn(span, rec):
 
 
 def run_question(question, thinking, run_idx, mode_label):
-    with tracer.start_as_current_span("eval.question") as span:
+    with tracer.start_as_current_span("eval.question", context=Context()) as span:
         span.set_attribute("openinference.span.kind", "CHAIN")
         span.set_attribute("eval.question_id", question["id"])
         span.set_attribute("eval.mode", mode_label)
@@ -270,6 +272,15 @@ def main():
 
     # Code metrics as Phoenix annotations on each eval.turn span
     log_annotations(_annotation_rows(out), "CODE")
+    trace_rows = []
+    for line in open(out):
+        res = json.loads(line)
+        tid = res["turns"][0].get("trace_id") if res.get("turns") else None
+        if tid:
+            ok = bool(res["completed"])
+            trace_rows.append({"trace_id": tid, "name": "task_completed",
+                               "score": 1.0 if ok else 0.0, "label": "pass" if ok else "fail"})
+    log_trace_annotations(trace_rows, "CODE")
     print("Done.")
 
 
