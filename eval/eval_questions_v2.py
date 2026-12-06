@@ -1,6 +1,6 @@
 import copy
 from eval_questions import QUESTIONS as V1, CATEGORIES, SELLERS  # noqa: F401
-from tool_registry import DATA_TOOLS
+from opscompanion.tools.tool_registry import DATA_TOOLS
 
 QUESTIONS = copy.deepcopy(V1)
 _by_id = {q["id"]: q for q in QUESTIONS}

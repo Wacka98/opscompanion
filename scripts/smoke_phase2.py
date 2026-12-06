@@ -23,7 +23,7 @@ import json
 import re
 import time
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
-from graph import GRAPH, RECURSION_LIMIT
+from opscompanion.graph import GRAPH, RECURSION_LIMIT
 from groq import RateLimitError
 
 

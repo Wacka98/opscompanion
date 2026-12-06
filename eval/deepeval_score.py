@@ -25,10 +25,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # project root on sys.path
 
-from observability import setup_tracing
+from opscompanion.observability import setup_tracing
 setup_tracing()
 
-from backend_selector import resolve_backend
+from opscompanion.llm.backend_selector import resolve_backend
 from deepeval.models import LiteLLMModel
 from deepeval.metrics import (
     FaithfulnessMetric,

@@ -19,7 +19,7 @@ jobs:
           uv venv --python 3.12
           uv pip install -r requirements.txt
       - name: Test
-        run: uv run pytest test/ -q
+        run: uv run pytest tests/ -q
         env:
           OPSCOMPANION_BACKEND: groq
           OLLAMA_REMOTE_HOST: ""

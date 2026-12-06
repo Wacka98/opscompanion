@@ -3,7 +3,7 @@ from collections import Counter
 from math import comb
 from langchain_core.messages import AIMessage, ToolMessage
 from ground_truth import MUST_NOT_CONTAIN
-from tool_registry import MEMORY_TOOLS as MEM_TOOLS
+from opscompanion.tools.tool_registry import MEMORY_TOOLS as MEM_TOOLS
 
 TAG = re.compile(r"^\[[TM]\d+\]\s*")
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")

@@ -1,9 +1,9 @@
 import json
-from observability import setup_tracing
+from opscompanion.observability import setup_tracing
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
-from graph import GRAPH, BACKEND, RECURSION_LIMIT, close_session, GROQ_MODEL, OLLAMA_MODEL
+from opscompanion.graph import GRAPH, BACKEND, RECURSION_LIMIT, close_session, GROQ_MODEL, OLLAMA_MODEL
 
 
 def format_reasoning_trace(messages: list) -> str:

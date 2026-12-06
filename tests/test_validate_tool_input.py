@@ -1,4 +1,4 @@
-from guardrails import validate_tool_input
+from opscompanion.guardrails.guardrails import validate_tool_input
 
 
 @validate_tool_input

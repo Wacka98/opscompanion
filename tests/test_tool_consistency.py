@@ -3,7 +3,7 @@ pytestmark = pytest.mark.skipif(not os.path.exists("data/olist.db"),
                                 reason="needs the Olist database")
 
 def test_tools_agree_on_shared_figures():
-    from tools import get_delivery_performance, analyze_supplier_quality
+    from opscompanion.tools.tools import get_delivery_performance, analyze_supplier_quality
     rows = json.loads(get_delivery_performance.invoke({"seller_id": "", "state": "SP"}))
     assert rows, "no SP sellers returned"
     for a in rows[:5]:

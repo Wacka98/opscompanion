@@ -8,23 +8,24 @@ Label a sweep with EVAL_LABEL=<name>; switches are read from the environment.
 import json, re, sys, time
 import os
 import contextvars
+import hashlib, subprocess
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from observability import setup_tracing
+from opscompanion.observability import setup_tracing
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
-import graph as _graph
-import tools as _tools
-from graph import GRAPH, RECURSION_LIMIT, BACKEND
-from guardrails import verify_response
+import opscompanion.graph as _graph
+import opscompanion.tools.tools as _tools
+from opscompanion.graph import GRAPH, RECURSION_LIMIT, BACKEND
+from opscompanion.guardrails.guardrails import verify_response
 from run_eval import _install_eval_memory_store, RESULTS_DIR
 from eval_questions import CATEGORIES
 from eval_questions_v2 import QUESTIONS
@@ -195,6 +196,28 @@ def _annotation_rows(results_path):
                     rows.append({"span_id": sid, "name": name, "score": v})
     return rows
 
+def _lineage() -> dict:
+    """What this sweep ran against, so results stay comparable over time."""
+    def sh(*cmd):
+        try:
+            return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+        except Exception:
+            return None
+    db = Path(__file__).resolve().parent.parent / "data" / "olist.db"
+    db_hash = None
+    if db.exists():
+        h = hashlib.sha256()
+        with open(db, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        db_hash = h.hexdigest()[:16]
+    return {
+        "git_commit": sh("git", "rev-parse", "--short", "HEAD"),
+        "git_dirty": bool(sh("git", "status", "--porcelain")),
+        "data_sha256": db_hash,
+        "agent_backend": BACKEND,
+        "agent_model": os.getenv("OLLAMA_MODEL" if BACKEND == "ollama" else "GROQ_MODEL"),
+    }
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "both"
@@ -218,7 +241,9 @@ def main():
     sweep_label = os.getenv("EVAL_LABEL", "")
     out = RESULTS_DIR / f"v2_{BACKEND}_{stamp}{'_' + sweep_label if sweep_label else ''}.jsonl"
 
-    (RESULTS_DIR / f"{out.stem}.config.json").write_text(json.dumps(switches, indent=2))
+    lineage = _lineage()
+    (RESULTS_DIR / f"{out.stem}.config.json").write_text(
+        json.dumps({"switches": switches, "lineage": lineage}, indent=2))
     (RESULTS_DIR / f"{out.stem}.questions.json").write_text(json.dumps(qs, indent=2))
     gt = {f"{q['id']}:{i}": must_contain(q["id"], i)
           for q in qs for i in range(len(q["turns"]))}
@@ -231,7 +256,8 @@ def main():
                                       "eval.sweep": sweep_label, "eval.backend": BACKEND,
                                       "eval.results_file": out.name, "eval.questions": len(qs),
                                       "eval.runs": n,
-                                      **{f"eval.switch.{k}": v for k, v in switches.items()}}) as sweep_span, \
+                                      **{f"eval.switch.{k}": v for k, v in switches.items()},
+                                      **{f"eval.lineage.{k}": v for k, v in lineage.items() if v is not None}}) as sweep_span, \
          open(out, "w") as f:
         for thinking in modes:
             mode_label = "think_on" if thinking else "think_off"

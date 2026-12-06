@@ -135,6 +135,7 @@ def main(path, all_runs=False):
     sums, judge_rows = {}, []
     with ds.tracer.start_as_current_span(
             "eval.judge_run", attributes={"openinference.span.kind": "EVALUATOR",
+                                          "eval.judge_model": ds.DEEPEVAL_OLLAMA_JUDGE_MODEL,
                                           "eval.results_file": path.name}) as run_span, \
          open(out_path, "w") as out:
         for r in recs:

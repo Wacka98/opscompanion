@@ -1,5 +1,5 @@
 # test/test_guardrails.py
-from guardrails import verify_response
+from opscompanion.guardrails.guardrails import verify_response
 
 
 def test_clean_answer_no_issues():

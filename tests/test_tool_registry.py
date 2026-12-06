@@ -1,6 +1,6 @@
-from graph import TOOLS
-from guardrail_rules import load_contracts
-from tool_registry import TOOL_NAMES, REGISTRY
+from opscompanion.graph import TOOLS
+from opscompanion.guardrails.guardrail_rules import load_contracts
+from opscompanion.tools.tool_registry import TOOL_NAMES, REGISTRY
 
 
 def test_registry_matches_bound_tools():

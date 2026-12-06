@@ -28,7 +28,7 @@ from typing import get_type_hints, get_origin, get_args, Union, Any
 
 from opentelemetry import trace
 
-from guardrail_rules import load_contracts
+from opscompanion.guardrails.guardrail_rules import load_contracts
 
 tracer = trace.get_tracer("opscompanion.guardrails")
 logger = logging.getLogger("opscompanion.guardrails")

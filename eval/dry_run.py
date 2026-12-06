@@ -10,11 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from langchain_core.messages import HumanMessage, AIMessage
-import graph as graph_module
-import tools as tools_module
-from graph import GRAPH, RECURSION_LIMIT
-from guardrails import verify_response
-from memory_store import MemoryStore
+import opscompanion.graph as graph_module
+import opscompanion.tools.tools as tools_module
+from opscompanion.graph import GRAPH, RECURSION_LIMIT
+from opscompanion.guardrails.guardrails import verify_response
+from opscompanion.memory_store import MemoryStore
 from eval_questions import QUESTIONS
 
 EVAL_COLLECTION = "episodic_memory_eval"
