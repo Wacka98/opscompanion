@@ -25,3 +25,24 @@ def log_annotations(rows: list[dict], annotator_kind: str) -> None:
         print(f"[phoenix] logged {len(anns)} {annotator_kind} annotations")
     except Exception as e:
         print(f"[phoenix] annotation logging skipped: {e}")
+
+
+def trace_id_of(span) -> str:
+    return format(span.get_span_context().trace_id, "032x")
+
+
+def log_trace_annotations(rows: list[dict], annotator_kind: str) -> None:
+    """rows: [{"trace_id": ..., "name": ..., "score": float, "label": str | None}]. Never raises."""
+    if not rows:
+        return
+    try:
+        from phoenix.client import Client
+        client = Client(base_url=PHOENIX_URL)
+        anns = [{"name": r["name"], "trace_id": r["trace_id"], "annotator_kind": annotator_kind,
+                 "result": {"score": float(r["score"]), **({"label": r["label"]} if r.get("label") else {})}}
+                for r in rows]
+        for i in range(0, len(anns), 500):
+            client.traces.log_trace_annotations(trace_annotations=anns[i:i + 500])
+        print(f"[phoenix] logged {len(anns)} {annotator_kind} trace annotations")
+    except Exception as e:
+        print(f"[phoenix] trace annotation logging skipped: {e}")
