@@ -1,5 +1,5 @@
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
-from context import prepare_context, split_turns
+from opscompanion.prompting.context import prepare_context, split_turns
 
 
 def _turn(q, a, args=None, tc_id="c1"):
@@ -52,7 +52,7 @@ def test_important_old_turn_survives_without_tool_results():
     assert any("I prefer" in str(m.content) for m in out)
     assert not any(isinstance(m, ToolMessage) and m.tool_call_id == "c0" for m in out)
 
-from context import IMPORTANT
+from opscompanion.prompting.context import IMPORTANT
 
 
 def test_importance_filter_catches_preferences():

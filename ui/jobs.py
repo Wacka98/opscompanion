@@ -7,7 +7,7 @@ import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 from agent import GRAPH, RECURSION_LIMIT
-from db import _default_engine, use_engine
+from opscompanion.db import _default_engine, use_engine
 from ui.config import MAX_HISTORY, UI_TIMEOUT, TOOL_LABELS, TIPS
 from ui.helpers import clean_content, extract_steps, short_args
 

@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from db import query
+from opscompanion.db import query
 
 
 def _top_product(category):

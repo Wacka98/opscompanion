@@ -1,6 +1,6 @@
 import time
 import pytest
-from graph import _invoke_with_hard_timeout
+from opscompanion.graph import _invoke_with_hard_timeout
 
 
 class _Slow:

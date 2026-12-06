@@ -1,4 +1,4 @@
-from memory_store import MemoryStore
+from opscompanion.memory_store import MemoryStore
 
 SID = "4a3ca9315b744ce9f8e9374361493884"
 

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import yaml
 
-REGISTRY_PATH = Path(__file__).parent / "config" / "tool_registry.yaml"
+from opscompanion.paths import CONFIG_DIR
+REGISTRY_PATH = CONFIG_DIR / "tool_registry.yaml"
 REGISTRY = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))["tools"]
 
 TOOL_NAMES = [t["name"] for t in REGISTRY]

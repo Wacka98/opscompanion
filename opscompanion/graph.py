@@ -3,7 +3,7 @@ import json
 import re
 import uuid
 import contextvars
-from context import prepare_context
+from opscompanion.prompting.context import prepare_context
 from dotenv import load_dotenv
 
 load_dotenv()  # must run before anything below reads env vars
@@ -16,7 +16,7 @@ from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from typing_extensions import TypedDict
-from tools import (
+from opscompanion.tools.tools import (
     search_memory,
     save_memory,
     check_stock_risk,
@@ -26,12 +26,12 @@ from tools import (
     suggest_reorder,
     SESSION_ID,
 )
-from prompts import SYSTEM_PROMPT
-from rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
-from guardrails import verify_response, log_verification
-from memory_store import MemoryStore
-from backend_selector import resolve_backend
-from tool_registry import is_memory_tool
+from opscompanion.prompting.prompts import SYSTEM_PROMPT
+from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
+from opscompanion.guardrails.guardrails import verify_response, log_verification
+from opscompanion.memory_store import MemoryStore
+from opscompanion.llm.backend_selector import resolve_backend
+from opscompanion.tools.tool_registry import is_memory_tool
 
 _memory_store = MemoryStore()
 GROQ_API_KEY_1 = os.environ.get("GROQ_API_KEY")
