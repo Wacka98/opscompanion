@@ -16,8 +16,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opscompanion.observability import setup_tracing
-from opscompanion.settings import snapshot
+from opscompanion.settings import snapshot, enabled
 from opentelemetry.context import Context
+FULL_HISTORY = enabled("EVAL_FULL_HISTORY")   # keep tool calls/results between turns, as the app does
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage
@@ -99,7 +100,10 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
             "contract_violations": bool(getattr(ver, "contract_violations", None)),
         } if ver else None,
     }
-    rec = {"turn_content": turn["content"], "called_tools": [c["name"] for c in calls],
+    usage = [getattr(m, "usage_metadata", None) or {} for m in new if isinstance(m, AIMessage)]
+    input_tokens = sum(u.get("input_tokens", 0) for u in usage)
+    llm_calls = sum(1 for u in usage if u)
+    rec = {"turn_content": turn["content"], "input_tokens": input_tokens, "llm_calls": llm_calls, "called_tools": [c["name"] for c in calls],
            "expected_tool_calls": expected, "tool_refs": result.get("tool_refs", {}),
            "expect_empty": expect_empty, "in_domain": in_domain,
            "final_answer": answer, "completed": completed, "metrics": metrics}
@@ -111,6 +115,8 @@ def _trace_turn(span, rec):
     code metrics and the judge scores can be attached to it as annotations."""
     rec["span_id"] = span_id_of(span)
     rec["trace_id"] = trace_id_of(span)
+    span.set_attribute("eval.input_tokens", rec.get("input_tokens", 0))
+    span.set_attribute("eval.llm_calls", rec.get("llm_calls", 0))
     span.set_attribute("eval.completed", bool(rec.get("completed")))
     if "error" in rec:
         span.set_attribute("eval.error", rec["error"][:500])
@@ -164,14 +170,16 @@ def run_question(question, thinking, run_idx, mode_label):
             if new is None:
                 break
             history.append(HumanMessage(content=turn["content"]))
-            if rec["final_answer"]:
+            if FULL_HISTORY:
+                history.extend(new)                       # tool calls and results, like the app
+            elif rec["final_answer"]:
                 history.append(AIMessage(content=rec["final_answer"]))
             if "save_memory" in turn.get("expected_tool_calls", []):
                 saved.append(turn["content"])
         completed = len(turns) == len(question["turns"]) and all(t["completed"] for t in turns)
         span.set_attribute("eval.task_completed", completed)
         span.set_status(Status(StatusCode.OK if completed else StatusCode.ERROR))
-    return {"id": question["id"], "shape": question["shape"], "thinking": thinking,
+    return {"id": question["id"], "input_tokens": sum(t.get("input_tokens", 0) for t in turns), "shape": question["shape"], "thinking": thinking,
             "run": run_idx, "backend": BACKEND, "completed": completed, "turns": turns}
 
 
