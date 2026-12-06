@@ -142,9 +142,9 @@ def _trace_turn(span, rec):
     for k, v in flat.items():
         if v is not None:
             span.set_attribute(f"eval.{k}", v)
-    span.set_status(Status(StatusCode.OK if rec["completed"] else StatusCode.ERROR))
-
-
+    span.set_attribute("eval.completed", bool(rec.get("completed")))
+    if not rec.get("error"):
+        span.set_status(Status(StatusCode.OK))
 def run_question(question, thinking, run_idx, mode_label):
     with tracer.start_as_current_span("eval.question", context=Context()) as span:
         span.set_attribute("openinference.span.kind", "CHAIN")
@@ -178,7 +178,9 @@ def run_question(question, thinking, run_idx, mode_label):
                 saved.append(turn["content"])
         completed = len(turns) == len(question["turns"]) and all(t["completed"] for t in turns)
         span.set_attribute("eval.task_completed", completed)
-        span.set_status(Status(StatusCode.OK if completed else StatusCode.ERROR))
+        span.set_attribute("eval.completed", bool(completed))
+        errs = [t["error"] for t in turns if t.get("error")]
+        span.set_status(Status(StatusCode.ERROR, errs[0][:200]) if errs else Status(StatusCode.OK))
     return {"id": question["id"], "input_tokens": sum(t.get("input_tokens", 0) for t in turns), "shape": question["shape"], "thinking": thinking,
             "run": run_idx, "backend": BACKEND, "completed": completed, "turns": turns}
 
