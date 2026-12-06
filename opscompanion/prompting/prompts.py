@@ -46,6 +46,7 @@ def build_system_prompt(
         max_categories=max_categories,
         contracts=load_contracts(),
         sales_velocity_wording=enabled("STOCK_DESC_V2"),
+        context_ack=enabled("CONTEXT_ACK"),
     ).strip()
 
 
