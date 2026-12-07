@@ -15,7 +15,7 @@ SWITCHES = {
     "EVAL_FULL_HISTORY": True,
     "ID_PASSTHROUGH": True,
     "CITATION_REPAIR": True,
-    "MEMORY_RECENCY": False,
+    "MEMORY_RECENCY": True,
 }
 
 

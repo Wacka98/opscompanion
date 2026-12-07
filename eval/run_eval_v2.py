@@ -227,7 +227,7 @@ def _lineage() -> dict:
         db_hash = h.hexdigest()[:16]
     return {
         "git_commit": sh("git", "rev-parse", "--short", "HEAD"),
-        "git_dirty": bool(sh("git", "status", "--porcelain")),
+        "git_dirty": bool(sh("git", "status", "--porcelain", "--untracked-files=no")),
         "data_sha256": db_hash,
         "agent_backend": BACKEND,
         "agent_model": os.getenv("OLLAMA_MODEL" if BACKEND == "ollama" else "GROQ_MODEL"),
