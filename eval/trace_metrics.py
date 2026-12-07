@@ -70,17 +70,26 @@ def tool_selection(calls, expected):
             "recall": tp / len(exp) if exp else 1.0}
 
 # ---- parameter accuracy (automatic, from what the question mentions) ----
+# An ID the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
+ID_TOKEN = re.compile(r"\b[0-9a-f]{32}\b|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b", re.I)
+
+
 def param_accuracy(calls, question_text, categories):
-    mentioned = {
-        "seller_id": set(HEX32.findall(question_text)),
-        "category": {c for c in categories if c in question_text},
-    }
+    """Share of argument checks passed.
+    1. A non-empty seller_id or category argument must be one the question named.
+    2. If a tool that takes seller_id was called, every ID the question named must reach
+       at least one call (search_memory excluded: its query is the whole question)."""
+    named_ids = set(ID_TOKEN.findall(question_text))
+    named = {"seller_id": named_ids, "category": {c for c in categories if c in question_text}}
     checks = []
     for c in calls:
-        for k, allowed in mentioned.items():
-            v = str(c["args"].get(k, "") or "")
+        for k, allowed in named.items():
+            v = str(c["args"].get(k) or "")
             if allowed and v:
                 checks.append(v in allowed)
+    if named_ids and any("seller_id" in c["args"] for c in calls):
+        used = " ".join(str(c["args"]) for c in calls if c.get("tool_name", c.get("name")) != "search_memory")
+        checks += [i in used for i in named_ids]
     return sum(checks) / len(checks) if checks else None
 
 
