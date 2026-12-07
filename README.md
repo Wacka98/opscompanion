@@ -24,7 +24,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 
 - **Tool-calling ReAct agent** built with LangGraph, using five business tools plus long-term memory.
 - **Citation tags and guardrails.** Deterministic checks for missing or invalid citations, false "I saved that" claims, and tool inputs.
-- **Tool contracts with automatic repair.** Rules such as "reorder advice requires `suggest_reorder`" live in `config/guardrail_rules.yaml`. When an answer breaks one, the agent is sent back once to call the missing tool. In evaluation this removed all unbacked reorder advice (6 of 570 answers → 0).
+- **Tool contracts with automatic repair.** Rules such as "reorder advice requires `suggest_reorder`" and "a seller ID named in the question must reach a tool call" live in `config/guardrail_rules.yaml`. When an answer breaks one, the agent is sent back once to fix it. In evaluation this removed all unbacked reorder advice (6 of 570 answers → 0) and all dropped seller IDs (23 calls → 0 of 290).
 - **Memory-first by construction.** For in-scope questions the graph calls `search_memory` itself before the model runs, so the check can't be skipped.
 - **Context statements are saved, not acted on.** When the user only states context ("Our main category is beleza_saude"), the agent acknowledges it and saves it to memory instead of running data tools. In evaluation, data-tool calls on such statements fell from 15 of 40 to 0, and saves rose from 0 to 35.
 - **Rolling context window.** Long conversations keep the last three turns in full plus a digest of important earlier facts. On 15-turn threads this cut input tokens by a third and removed every failed turn (see [Evaluation](#-evaluation)).
@@ -191,23 +191,23 @@ A turn counts as **completed** only if it produced an answer, called every expec
 
 **In Phoenix**, each question run is its own trace, rooted at an `eval.question` span with one `eval.turn` span per turn and the agent's LLM and tool calls nested underneath. Each code metric and judge score is attached to its turn span as an annotation, and each trace carries a `task_completed` pass/fail annotation. Span status is ERROR only when a run hit an exception or timeout; a wrong answer is recorded through `task_completed` and the `eval.completed` attribute, so the error rate isn't mixed with answer quality. Filter by `eval.sweep` to compare configurations.
 
-**Results: shipped configuration** (sweep `cand`: memory-first, guardrail repair, context statements and the context window all on)
+**Results: shipped configuration** (sweep `idpass`: memory-first, guardrail repair, context statements, the context window and ID passthrough all on)
 
-| Shape | Mode | pass@1 | All-pass | Adherence | Tool P / R | Stability | Numeric grounding |
-|---|---|---|---|---|---|---|---|
-| single_tool | think_off | 0.91 | 0.91 | 1.00 | 0.92 / 0.96 | 1.00 | 0.97 |
-| single_tool | think_on | **1.00** | **1.00** | 1.00 | 0.95 / 1.00 | 0.98 | 0.97 |
-| compound_multi_tool | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 0.89 |
-| compound_multi_tool | think_on | **1.00** | **1.00** | 1.00 | 0.98 / 1.00 | 1.00 | 0.90 |
-| irrelevant_memory_followup | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 0.98 | 0.93 |
-| irrelevant_memory_followup | think_on | **1.00** | **1.00** | 1.00 | 0.98 / 1.00 | 1.00 | 0.94 |
-| long_conversation | think_off | **1.00** | **1.00** | 1.00 | 0.90 / 1.00 | 1.00 | 0.94 |
-| long_conversation | think_on | **1.00** | **1.00** | 1.00 | 0.80 / 1.00 | 1.00 | 0.94 |
-| long_thread | think_off | 0.00 | 0.00 | 1.00 | 0.91 / 0.97 | 1.00 | 0.86 |
-| long_thread | think_on | 0.50 | 0.50 | 1.00 | 0.93 / 0.99 | 1.00 | 0.87 |
-| out_of_domain | both | 1.00 | 1.00 | 1.00 | 1.00 / 1.00 | 1.00 | n/a |
+| Shape | Mode | pass@1 | All-pass | Adherence | Tool P / R | Params | Stability | Numeric grounding |
+|---|---|---|---|---|---|---|---|---|
+| single_tool | think_off | 0.91 | 0.91 | 1.00 | 0.96 / 0.96 | 1.00 | 1.00 | 0.97 |
+| single_tool | think_on | **1.00** | **1.00** | 1.00 | 0.96 / 1.00 | 1.00 | 1.00 | 0.95 |
+| compound_multi_tool | think_off | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.98 | 0.90 |
+| compound_multi_tool | think_on | **1.00** | **1.00** | 0.93 | 0.98 / 1.00 | 1.00 | 1.00 | 0.86 |
+| irrelevant_memory_followup | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.95 |
+| irrelevant_memory_followup | think_on | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.98 | 0.95 |
+| long_conversation | think_off | **1.00** | **1.00** | 1.00 | 0.90 / 1.00 | 1.00 | 1.00 | 0.93 |
+| long_conversation | think_on | **1.00** | **1.00** | 1.00 | 0.80 / 1.00 | 1.00 | 1.00 | 0.93 |
+| long_thread | think_off | 0.50 | 0.50 | 1.00 | 0.92 / 0.98 | 1.00 | 1.00 | 0.88 |
+| long_thread | think_on | 0.50 | 0.50 | 1.00 | 0.93 / 0.98 | 1.00 | 1.00 | 0.87 |
+| out_of_domain | both | 1.00 | 1.00 | 1.00 | 1.00 / 1.00 | n/a | 1.00 | n/a |
 
-Overall pass@1 is **0.923** (think_off) and **0.974** (think_on) over 39 questions. The remaining failures are q10 in think_off (a documented trade-off, see Findings) and the long threads in the default eval mode, which passes only questions and answers between turns. With the full tool history that the app actually uses, the long threads pass 1.00 / 1.00 (see "Long threads").
+Overall pass@1 is **0.949** (think_off) and **0.974** (think_on) over 39 questions. The remaining failures are q10 in think_off (a documented trade-off, see Findings) and one of the two long threads in each mode, in the default eval mode, which passes only questions and answers between turns. With the full tool history that the app actually uses, the long threads passed 1.00 / 1.00 (see "Long threads"; measured before ID passthrough). Every one of the 290 seller IDs named in a question reached a tool. The compound think_on adherence dip is q19 leaving out its citation tag, which the switch does not cause (see Findings).
 
 **Judge scores** (run 0 of each question, out-of-domain excluded; think_off / think_on)
 
@@ -217,7 +217,22 @@ Overall pass@1 is **0.923** (think_off) and **0.974** (think_on) over 39 questio
 | `final3` | q01–q37 | 108 | 0.95 / 0.92 | 0.88 / 0.85 | 0.65 / 0.63 |
 | `final3` | long threads | 60 | 0.91 / 0.93 | 0.85 / 0.90 | 0.63 / 0.64 |
 
-`final3` is the restructured code with the previous defaults; all differences from `final2` are within judge noise (about ±0.08). The shipped `cand` configuration has not been judged yet. There was 1 judge error in 174 turns (see "Reading the judge scores").
+Per shape for `cand` (the shipped configuration without ID passthrough, which changes only the 20 turns where it fires):
+
+| Shape | Mode | Faithfulness | Answer relevancy | Contextual relevancy |
+|---|---|---|---|---|
+| single_tool | think_off | 0.94 | 0.93 | 0.62 |
+| single_tool | think_on | 0.89 | 0.88 | 0.64 |
+| compound_multi_tool | think_off | 0.92 | 0.95 | 0.73 |
+| compound_multi_tool | think_on | 0.94 | 0.90 | 0.74 |
+| irrelevant_memory_followup | think_off | 0.97 | 0.86 | 0.64 |
+| irrelevant_memory_followup | think_on | 0.90 | 0.87 | 0.59 |
+| long_conversation | think_off | 0.99 | 0.78 | 0.65 |
+| long_conversation | think_on | 0.96 | 0.81 | 0.81 |
+| long_thread | think_off | 0.90 | 0.90 | 0.73 |
+| long_thread | think_on | 0.91 | 0.76 | 0.72 |
+
+`final3` is the restructured code with the previous defaults; all its differences from `final2` are within judge noise (about ±0.08). Against `final3`, `cand`'s faithfulness moved by no more than that on any shape, so the context window did not lead to unsupported claims. Contextual relevancy rose on long conversations and long threads (by 0.09–0.22), as statements now return a save result rather than unrequested data and stale tool results are dropped. Long-thread answer relevancy with thinking on fell from 0.90 to 0.76; the low turns were a statement acknowledgement, one judge inconsistency on a correct answer, and two answers that dropped the seller ID the user gave, which led to the ID passthrough guardrail. `idpass` has not been judged. There were 4 judge errors in 174 turns for `cand` (see "Reading the judge scores").
 
 **What the columns mean**
 
@@ -249,7 +264,8 @@ Each candidate change sits behind a switch, so every configuration ran on the sa
 | `context2` | as `final2`, plus `CONTEXT_MGMT` (wider filter) | 37 | 0.973 / 0.995 | same as `final2`; q37 remembered 10/10 | tested on long threads |
 | `final3` | as `final2`, restructured code | 39 | 0.923 / 0.949 | q10 (both modes), long threads | regression check (q01–q37: 0.973 / 0.973) |
 | `ctxack` | as `final3`, plus `CONTEXT_ACK` | 39 | 0.923 / **0.974** | q10 (off), long threads | **on by default** |
-| `cand` | as `final3`, plus `CONTEXT_ACK` + `CONTEXT_MGMT` | 39 | 0.923 / **0.974** | q10 (off), long threads | **shipped** |
+| `cand` | as `final3`, plus `CONTEXT_ACK` + `CONTEXT_MGMT` | 39 | 0.923 / **0.974** | q10 (off), long threads | on by default |
+| `idpass` | as `cand`, plus `ID_PASSTHROUGH` | 39 | **0.949** / **0.974** | q10 (off), one long thread per mode | **shipped** |
 
 A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thinking off and 9/10 with thinking on, so `final3`'s 0/5 with thinking on was a run of bad luck on an unstable question, not a regression from the restructure.
 
@@ -268,6 +284,8 @@ A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thi
 - **One prompt rule fixed context statements.** Given only context ("We mainly sell in the moveis_decoracao category"), the agent used to run data tools nobody asked for, and never saved the fact. Rule 1a (`CONTEXT_ACK`) asks it to acknowledge the statement and save it instead. Across the 40 statement turns in a sweep, data-tool calls fell from 15 to 0 and saves rose from 0 to 35, with pass@1 unchanged in think_off and up from 0.949 to 0.974 in think_on. Long-conversation tool precision stays at 0.8–0.9 because the eval still expects no tool on those turns, so each correct save counts as an extra call; the expected tools need updating.
 - **The agent never forgot the fact; it cut corners instead.** In every long-thread configuration, turn 15 used the fact from turn 1 (RJ, beleza_saude) in 12 of 12 runs. The failures were all in the middle turns, mostly turn 9 ("Given regional demand for cama_mesa_banho and its stock risk, should we reorder?"). With a long history, the agent called only `suggest_reorder`: it reused a stock-risk result from turns 1 and 7, and skipped regional demand altogether, although that had only been fetched for a different category. No contract fired, because `suggest_reorder` was called.
 - **The context window fixes that and cuts tokens by a third.** With full tool history, the window removed every failed turn (pass@1 0.33 / 0.83 → 1.00 / 1.00) and cut average input from 227,314 to 153,256 tokens per 15-turn run, while still using the turn-1 fact in every run. It is on by default. In the eval's default questions-and-answers-only mode it doesn't help the long threads in think_off, which is why they still fail in the shipped table above.
+- **The agent dropped IDs that looked made up, and the eval didn't notice.** Asked for "Delivery performance for nonexistent-seller-id", the agent sometimes called the tool with an empty `seller_id`, which returns every seller. It then said the seller didn't exist, without having checked, and added a table nobody asked for. This happened in 23 calls across q07, q24 and the long threads in `cand` (q24 with thinking on in 5 of 5 runs, already in `final3`). Every one of those runs passed, because the parameter metric only recognised 32-character hex IDs and skipped empty values; the judge found it, scoring two such answers at 0.03 and 0.08 for relevance. The metric now fails a turn when a named ID reaches no tool, and a new contract (`ID_PASSTHROUGH`) checks the same thing at runtime and gives the agent one retry with the exact ID. With it on, 0 of 290 named IDs were dropped, and pass@1 rose from 0.923 to 0.949 in think_off. Both use one shared ID pattern, so the eval and the guardrail can't drift apart.
+- **Results can shift between sessions with the same configuration.** q19 kept its citation tag in 5 of 5 runs in `cand`, then in 1 of 5 the next morning with identical code and switches (and 0 of 5 with ID passthrough on). The model is served at temperature 0, but Ollama's output still varied between sessions. Configurations are therefore compared within one session where possible, and a single shifted question is rechecked before it is attributed to a switch.
 - **Full history overflows Ollama's default window.** With full tool history and `OLLAMA_NUM_CTX=8192`, input per call grew to about 7,200 tokens by turn 11, and on turn 12 Ollama returned an empty, unparseable tool call, ending the run. Ollama truncates without warning, so long-thread sweeps use 32,768.
 - **The restructure into a package changed no behaviour.** On q01–q37, `final3` matches `final2` in think_off (0.973) and differs only on q10 in think_on, which the 10-run recheck cleared. The rendered prompt was byte-identical, and the judge scores are within noise.
 - **An accurate tool description made things worse.** Describing `check_stock_risk` as "sales velocity" rather than "stockout risk" (matching the no-inventory rule) dropped pass@1 to 0.81 / 0.95 and broke questions in both modes. Together with the earlier prompt experiments below: wording changes need measuring, however sensible they look.
@@ -284,6 +302,7 @@ A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thi
 | `GUARDRAIL_REPAIR` | on | One retry when an answer breaks a tool contract |
 | `CONTEXT_ACK` | on | Prompt rule 1a: acknowledge and save context statements instead of running data tools |
 | `CONTEXT_MGMT` | on | 3-turn window with importance filter and digest |
+| `ID_PASSTHROUGH` | on | Contract: a seller ID named in the question must reach a tool call; otherwise one retry with the exact ID |
 | `HYBRID_MEMORY` | off | Exact-ID match before similarity search in memory |
 | `STOCK_DESC_V2` | off | "Sales velocity" wording for `check_stock_risk` |
 | `EVAL_FULL_HISTORY` | off | Eval only: pass full tool calls and results between turns, as the app does |
@@ -311,14 +330,15 @@ The prompt rule reduced but didn't remove the problem, which is why the guardrai
 - Contextual relevancy measures how much of the tool output was relevant (noise), not answer quality. Memory-first lowers it, because every answer now carries a memory search result, usually "No relevant memories found".
 - The judge is strict about paraphrase: restating "no seller data" as "no delivery performance data" scored 0.
 - When a tool result exceeds the judge's budget, the judge sees at most 10 rows per result, with rows the answer cites kept first. An earlier pass with 5 rows marked correct figures from rows 6–10 as fabricated (q13 scored 0.36); everything was re-scored.
-- Judge calls can occasionally fail with malformed JSON; failures are retried once and otherwise recorded as unscored, never as 0. In `final3`, 1 of 174 turns failed this way: a long q39 answer whose verdict list ran past the judge's output budget.
+- Judge calls can occasionally fail with malformed JSON; failures are retried once and otherwise recorded as unscored, never as 0. In `final3`, 1 of 174 turns failed this way, and in `cand` 4 of 174. All were answer relevancy on long answers (three on turn 13 of a long thread), where the verdict list ran past the judge's output budget.
+- A correct acknowledgement of a context statement can score low on answer relevancy, because the judge expects an answer to a question.
 - The judge is uncalibrated against human labels, and its input format alone moves scores by up to ±0.08 (see Findings). Every low score quoted above was checked against the tool trace; treat the rest as indicative.
 
 **Reproduce**
 
 ```bash
 EVAL_LABEL=mine uv run python eval/run_eval_v2.py both 5      # shipped defaults, about 1 hour on a GPU Ollama host
-MEMORY_FIRST=0 GUARDRAIL_REPAIR=0 CONTEXT_ACK=0 CONTEXT_MGMT=0 EVAL_LABEL=base \
+MEMORY_FIRST=0 GUARDRAIL_REPAIR=0 CONTEXT_ACK=0 CONTEXT_MGMT=0 ID_PASSTHROUGH=0 EVAL_LABEL=base \
   uv run python eval/run_eval_v2.py both 5                     # baseline for comparison
 EVAL_FULL_HISTORY=1 OLLAMA_NUM_CTX=32768 EVAL_LABEL=long \
   uv run python eval/run_eval_v2.py both 3 q38,q39             # long threads with full tool history
@@ -375,7 +395,8 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 
 **Agent behaviour**
 
-- **🏷️ Guardrails repair only tool contracts.** Broken contracts (such as reorder advice without `suggest_reorder`) trigger one retry. Other issues (missing citations, uncited results) are logged and shown in traces but not corrected.
+- **🏷️ Guardrails repair only tool contracts.** Broken contracts (reorder advice without `suggest_reorder`, a named ID that reached no tool) trigger one retry. Other issues (missing citations, uncited results) are logged and shown in traces but not corrected; q19, for example, currently leaves out its citation tag in most runs.
+- **🪪 ID passthrough covers seller IDs only.** It recognises 32-character hex IDs and hyphenated identifiers of three or more parts, and checks the `seller_id` parameter. Product IDs and other formats are not checked yet.
 - **✂️ Multi-input requests can be shortcut in long histories.** Without the context window, the agent reused earlier results and skipped requested inputs (see Findings). The window removed this in evaluation, but no contract checks that every input a user asked for was fetched.
 - **🔢 A numeric category can be declined.** With memory-first on, q10's integer category ("4471") is answered with "the tool needs a category name" in `think_off` instead of a tool call.
 - **🔍 Citation checks are presence-only, not semantic.** They can't detect a citation that misdescribes what a tool returned; judge faithfulness is the complement.
@@ -404,6 +425,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - **🧪 Long threads are graded more loosely in the middle.** The 13 middle turns of q38 and q39 are copied from other questions, but their ground-truth checks are not, so those turns are graded on tools and rules only. Turn 15, the one that tests the remembered fact, is checked directly from its tool arguments.
 - **🏷️ Context-statement turns still expect no tool call.** Since `CONTEXT_ACK`, the agent correctly calls `save_memory` on them, which the eval counts against tool precision.
 - **📏 Long threads have 3 runs per mode**, not 5, to keep a sweep under an hour; treat their pass@1 as indicative.
+- **🎲 Results can shift between sessions** with identical code and settings (see Findings), so a single changed question is rechecked before being attributed to a switch.
 - **🐢 Judging is slow.** About 2.5 hours per configuration for 174 turns, so only reported configurations are judged.
 - **🧪 Judge scoring needs a GPU Ollama host.** It falls back to Groq otherwise, with reduced reliability.
 
@@ -417,9 +439,13 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - One Phoenix trace per question run, with a `task_completed` annotation; ERROR status reserved for exceptions
 - Lineage with every sweep: switches, code commit, clean or dirty tree, data fingerprint and models
 - Code restructured into the `opscompanion` package, with all switches in one settings module
+- Judge scores per shape for `cand`
+- ID passthrough contract (`ID_PASSTHROUGH`, on by default), and a parameter metric that fails a turn when a named ID reaches no tool
 
 **Next**
-- Judge the shipped `cand` configuration per shape
+- Contradiction handling for saved facts: an eval question that changes a stated fact, then keyed facts that are replaced rather than added (semantic memory)
+- Repair missing citation tags, not just log them
+- Extend ID passthrough to product IDs
 - Expect `save_memory` on context-statement turns in the question set
 - Decide whether the eval should pass full tool history by default (needs `OLLAMA_NUM_CTX=32768`)
 - Query all sweep results with SQL (DuckDB over the JSONL files)
