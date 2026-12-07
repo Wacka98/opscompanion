@@ -6,9 +6,6 @@ Usage: python eval/deepeval_score_v2.py [results.jsonl] [--all]
 """
 import json, re, sys, time
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 import deepeval_score as ds   # sets up tracing and the judge on import
 import ollama
 from deepeval.models import DeepEvalBaseLLM

@@ -9,8 +9,6 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # project root on sys.path
-
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
