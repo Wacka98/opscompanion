@@ -17,8 +17,6 @@ import os
 
 # Add project root to Python path so we can import graph.py, tools.py, etc.
 # This file lives in /test/, so project root is one level up.
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
 import json
 import re
 import time

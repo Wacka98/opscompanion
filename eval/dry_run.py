@@ -7,8 +7,6 @@ questions actually exercise the tools correctly before trusting them at
 """
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from langchain_core.messages import HumanMessage, AIMessage
 import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module

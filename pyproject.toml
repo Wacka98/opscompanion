@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opscompanion"
+version = "0.6.0"
+description = "Agentic e-commerce ops assistant that cites every number it gives you"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["opscompanion*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

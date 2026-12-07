@@ -12,9 +12,6 @@ import hashlib, subprocess
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from opscompanion.observability import setup_tracing
 from opscompanion.settings import snapshot, enabled
 from opentelemetry.context import Context
