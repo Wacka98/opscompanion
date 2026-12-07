@@ -75,3 +75,12 @@ for q in QUESTIONS:
         exp = t.get("expected_tool_calls", [])
         if (set(exp) & DATA_TOOLS) and "search_memory" not in exp:
             t["expected_tool_calls"] = ["search_memory"] + exp
+
+
+# Context statements: the agent should acknowledge and save them (rule 1a, CONTEXT_ACK).
+import re as _re
+_STATEMENT = _re.compile(r"^\s*(for context|fyi|note:|just so you know|we |our |i |i'm |my )", _re.I)
+for q in QUESTIONS:
+    for t in q["turns"]:
+        if _STATEMENT.match(t["content"]) and "?" not in t["content"] and not t.get("expected_tool_calls"):
+            t["expected_tool_calls"] = ["save_memory"]
