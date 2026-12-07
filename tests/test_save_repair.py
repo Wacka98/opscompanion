@@ -88,8 +88,8 @@ def test_save_repair_repairs_old_pattern_claims(monkeypatch):
     assert [v["name"] for v in r.contract_violations] == ["save_claim_needs_tool"]
 
 
-def test_save_repair_off_by_default(monkeypatch):
-    monkeypatch.delenv("SAVE_REPAIR", raising=False)
+def test_save_repair_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("SAVE_REPAIR", "0")
     r = verify_response(Q28, {})
     assert not r.false_save_claims
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
@@ -150,7 +150,7 @@ def test_save_repair_ignores_plain_question(monkeypatch):
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
 
 
-def test_save_repair_remember_request_off_by_default(monkeypatch):
-    monkeypatch.delenv("SAVE_REPAIR", raising=False)
+def test_save_repair_remember_request_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("SAVE_REPAIR", "0")
     r = verify_response(ACK, {}, question=ASK)
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
