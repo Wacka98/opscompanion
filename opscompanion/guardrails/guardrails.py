@@ -28,7 +28,8 @@ from typing import get_type_hints, get_origin, get_args, Union, Any
 
 from opentelemetry import trace
 
-from opscompanion.guardrails.guardrail_rules import load_contracts, load_argument_contracts
+from opscompanion.guardrails.guardrail_rules import load_contracts, load_argument_contracts, load_section
+from opscompanion.tools.tool_registry import is_memory_tool
 from opscompanion.settings import enabled
 
 tracer = trace.get_tracer("opscompanion.guardrails")
@@ -133,6 +134,7 @@ OFFER_PATTERN = re.compile(
 # Tool contracts: loaded once from templates/guardrail_rules.yaml (or GUARDRAIL_RULES).
 _CONTRACTS = load_contracts()
 _ARG_CONTRACTS = load_argument_contracts()
+_CITATION_CONTRACTS = load_section("citation_contracts")
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -213,6 +215,12 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "") -> V
                     if missing:
                         result.contract_violations.append({"name": ac["name"], "repair": ac["repair"].render(
                             ids=", ".join(missing), parameter=ac["parameter"])})
+            if enabled("CITATION_REPAIR"):
+                data_tags = {t for t, r in (tool_refs or {}).items() if not is_memory_tool(r.get("tool_name", ""))}
+                cited = set(re.findall(r"\[(T\d+)\]", final_answer or ""))
+                if data_tags and not (cited & data_tags):
+                    for cc in _CITATION_CONTRACTS:
+                        result.contract_violations.append({"name": cc["name"], "repair": cc["repair"].render()})
         except Exception as e:  # never let a broken check affect the answer
             logger.exception("[guardrails] verify_response failed: %s", e)
             span.set_attribute("evaluator.check_error", str(e))
