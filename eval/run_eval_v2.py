@@ -100,7 +100,8 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
     usage = [getattr(m, "usage_metadata", None) or {} for m in new if isinstance(m, AIMessage)]
     input_tokens = sum(u.get("input_tokens", 0) for u in usage)
     llm_calls = sum(1 for u in usage if u)
-    rec = {"turn_content": turn["content"], "input_tokens": input_tokens, "llm_calls": llm_calls, "called_tools": [c["name"] for c in calls],
+    max_call_input_tokens = max((u.get("input_tokens", 0) for u in usage), default=0)
+    rec = {"turn_content": turn["content"], "input_tokens": input_tokens, "llm_calls": llm_calls, "max_call_input_tokens": max_call_input_tokens, "called_tools": [c["name"] for c in calls],
            "expected_tool_calls": expected, "tool_refs": result.get("tool_refs", {}),
            "expect_empty": expect_empty, "in_domain": in_domain,
            "final_answer": answer, "completed": completed, "metrics": metrics}
@@ -114,6 +115,7 @@ def _trace_turn(span, rec):
     rec["trace_id"] = trace_id_of(span)
     span.set_attribute("eval.input_tokens", rec.get("input_tokens", 0))
     span.set_attribute("eval.llm_calls", rec.get("llm_calls", 0))
+    span.set_attribute("eval.max_call_input_tokens", rec.get("max_call_input_tokens", 0))
     span.set_attribute("eval.completed", bool(rec.get("completed")))
     if "error" in rec:
         span.set_attribute("eval.error", rec["error"][:500])
