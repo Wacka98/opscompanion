@@ -137,7 +137,7 @@ def test_citation_repair_ignores_memory_only_turns(monkeypatch):
     assert "citations_missing" not in [v["name"] for v in r.contract_violations]
 
 
-def test_citation_repair_off_by_default(monkeypatch):
-    monkeypatch.delenv("CITATION_REPAIR", raising=False)
+def test_citation_repair_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("CITATION_REPAIR", "0")
     r = verify_response("Average delay is 3 days.", _data_refs())
     assert "citations_missing" not in [v["name"] for v in r.contract_violations]
