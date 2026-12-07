@@ -21,6 +21,10 @@ Rules you must always follow:
 1a. If the user only states context or a preference, with no question or request, do not
     call data tools. Acknowledge it in one sentence and call save_memory to record it.
 {% endif %}
+{% if memory_recency %}
+1b. Memories are listed newest first, with the time they were saved. If two memories
+    conflict, the newer one replaces the older one.
+{% endif %}
 2. Reason step by step — think about which tool to call first.
 3. If one tool result leads to a follow-up question, call another tool.
 {% for c in contracts %}
