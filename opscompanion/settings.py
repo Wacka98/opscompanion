@@ -18,6 +18,7 @@ SWITCHES = {
     "MEMORY_RECENCY": True,
     "SAVE_REPAIR": True,
     "RECENCY_TIEBREAK": False,
+    "REFERENCE_QUERY": False,
 }
 
 

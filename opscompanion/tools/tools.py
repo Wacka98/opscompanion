@@ -88,7 +88,9 @@ def search_memory(query_text: str) -> str:
     without saving anything. Use this when you need to check whether
     something was previously decided or recorded — do NOT use save_memory
     for checking, only for recording new facts."""
-    hits = _memory_store.retrieve_relevant(query_text, k=3, min_score=0.3)
+    from opscompanion.memory_store import search_with_references
+    hits = search_with_references(_memory_store.retrieve_relevant, query_text, 3, 0.3,
+                                  enabled("REFERENCE_QUERY"))
     if not hits:
         return "No relevant memories found."
     if enabled("MEMORY_RECENCY"):

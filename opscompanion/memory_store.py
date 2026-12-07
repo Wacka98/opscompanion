@@ -138,3 +138,33 @@ def format_recency(hits: list[str], dates: dict[str, str], tiebreak: bool = Fals
             stamp = f"{sec}.{frac[1:4] if frac.startswith('.') else '000'}"
         lines.append(f"- [{stamp} UTC] {h}")
     return "\n".join(lines)
+
+
+import re  # noqa: E402 (used by REFERENCE_QUERY below)
+
+# REFERENCE_QUERY: "my team's region", "our main category". Embedding the whole question
+# dilutes these with data words ("show delivery performance"); the phrase alone matches
+# the saved fact far better (all-MiniLM-L6-v2: 0.19 -> 0.48 for q43).
+_REF_STOP = r"(?:is|are|was|were|be|for|in|on|at|and|or|but|with|to|of|from|by|as|that|this|than|now|instead)"
+_REF_PHRASE = re.compile(
+    rf"\b(?:my|our)\s+[\w'’-]+(?:\s+(?!{_REF_STOP}\b)[\w'’-]+){{0,2}}", re.IGNORECASE)
+
+
+def reference_phrases(text: str) -> list[str]:
+    """Each "my/our ..." phrase (up to three words after the pronoun), in order, without repeats."""
+    out = []
+    for p in _REF_PHRASE.findall(text or ""):
+        p = p.strip(" .,;:!?'’")
+        if p.lower() not in (x.lower() for x in out):
+            out.append(p)
+    return out
+
+
+def search_with_references(retrieve, query: str, k: int, min_score: float, use_refs: bool) -> list[str]:
+    """retrieve(query, k=, min_score=) for the full query, then (use_refs) for each reference
+    phrase; results merged in that order without duplicates."""
+    hits = list(retrieve(query, k=k, min_score=min_score))
+    if use_refs:
+        for phrase in reference_phrases(query):
+            hits += [h for h in retrieve(phrase, k=k, min_score=min_score) if h not in hits]
+    return hits
