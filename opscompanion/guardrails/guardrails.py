@@ -162,6 +162,14 @@ SAVE_OFFER_PATTERN = re.compile(
     """
 )
 _SAVE_NEGATION = re.compile(r"(?i)\b(?:not|never|nothing|no)\b|n['’]t\b")
+# A user message that asks to keep something: "Remember …", "Save: …", "Note that …",
+# "Keep in mind …", or "… from now on / for future reference".
+REMEMBER_REQUEST_PATTERN = re.compile(
+    r"""(?ix)
+      ^\W*(?:please\s+)?(?:remember|keep\s+in\s+mind|don['’]?t\s+forget|note\s+that|make\s+a\s+note|save|store|record)\b
+    | \b(?:for\s+future\s+reference|from\s+now\s+on)\b
+    """
+)
 
 # Tool contracts: loaded once from templates/guardrail_rules.yaml (or GUARDRAIL_RULES).
 _CONTRACTS = load_contracts()
@@ -270,7 +278,7 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "") -> V
             if enabled("SAVE_REPAIR") and "save_memory" not in called:
                 if _makes_save_claim(final_answer):
                     result.false_save_claims = True
-                if result.false_save_claims:
+                if result.false_save_claims or REMEMBER_REQUEST_PATTERN.search(question or ""):
                     for sc in _SAVE_CONTRACTS:
                         result.contract_violations.append({"name": sc["name"], "repair": sc["repair"].render()})
         except Exception as e:  # never let a broken check affect the answer
