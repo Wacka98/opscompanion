@@ -16,7 +16,7 @@ SWITCHES = {
     "ID_PASSTHROUGH": True,
     "CITATION_REPAIR": True,
     "MEMORY_RECENCY": True,
-    "SAVE_REPAIR": False,
+    "SAVE_REPAIR": True,
 }
 
 
