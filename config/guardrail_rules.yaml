@@ -21,3 +21,11 @@ argument_contracts:
       The user named {{ ids }}, but no tool call used it. Call the tool again with
       {{ parameter }} set to exactly that value, even if it looks unusual. If nothing
       is found, say so plainly.
+
+# Citation contracts: if a data tool ran this turn, the answer must cite at least one result.
+citation_contracts:
+  - name: citations_missing
+    repair: >-
+      Your answer uses tool results but cites none of them. Answer again, putting the
+      matching citation tag (for example [T1]) after every figure taken from a tool
+      result. Use only the results you already have; do not call tools again.

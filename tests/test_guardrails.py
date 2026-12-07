@@ -112,3 +112,32 @@ def test_id_passthrough_can_be_turned_off(monkeypatch):
     monkeypatch.setenv("ID_PASSTHROUGH", "0")
     r = verify_response("No data found [T1].", _refs(""), question=ASK)
     assert "id_passthrough" not in [v["name"] for v in r.contract_violations]
+
+
+def _data_refs():
+    return {"T1": {"tool_name": "get_delivery_performance", "args": {"seller_id": "", "state": ""}, "result": "[]"}}
+
+
+def test_citation_repair_flags_uncited_answer(monkeypatch):
+    monkeypatch.setenv("CITATION_REPAIR", "1")
+    r = verify_response("Average delay is 3 days.", _data_refs())
+    assert "citations_missing" in [v["name"] for v in r.contract_violations]
+
+
+def test_citation_repair_accepts_cited_answer(monkeypatch):
+    monkeypatch.setenv("CITATION_REPAIR", "1")
+    r = verify_response("Average delay is 3 days [T1].", _data_refs())
+    assert "citations_missing" not in [v["name"] for v in r.contract_violations]
+
+
+def test_citation_repair_ignores_memory_only_turns(monkeypatch):
+    monkeypatch.setenv("CITATION_REPAIR", "1")
+    refs = {"T1": {"tool_name": "search_memory", "args": {"query_text": "x"}, "result": "No relevant memories found"}}
+    r = verify_response("Nothing saved about that yet.", refs)
+    assert "citations_missing" not in [v["name"] for v in r.contract_violations]
+
+
+def test_citation_repair_off_by_default(monkeypatch):
+    monkeypatch.delenv("CITATION_REPAIR", raising=False)
+    r = verify_response("Average delay is 3 days.", _data_refs())
+    assert "citations_missing" not in [v["name"] for v in r.contract_violations]
