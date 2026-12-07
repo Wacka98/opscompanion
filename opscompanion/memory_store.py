@@ -106,6 +106,16 @@ class MemoryStore:
                 texts = (exact + [t for t in texts if t not in exact])[:k]
         return texts
     
+    def created_at_for(self, texts: list[str]) -> dict[str, str]:
+        """When each of these memory texts was saved (latest copy wins), as ISO timestamps."""
+        points, _ = self.client.scroll(collection_name=self.collection, limit=500, with_payload=True)
+        out: dict[str, str] = {}
+        for pt in points:
+            t, c = pt.payload.get("text"), pt.payload.get("created_at", "")
+            if t in texts and c > out.get(t, ""):
+                out[t] = c
+        return out
+
     def recent(self, k: int = 3) -> list[str]:
         """Most recently saved memories, newest first. No similarity search needed."""
         points, _ = self.client.scroll(

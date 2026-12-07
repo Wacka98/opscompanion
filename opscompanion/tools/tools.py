@@ -91,6 +91,11 @@ def search_memory(query_text: str) -> str:
     hits = _memory_store.retrieve_relevant(query_text, k=3, min_score=0.3)
     if not hits:
         return "No relevant memories found."
+    if enabled("MEMORY_RECENCY"):
+        dates = _memory_store.created_at_for(hits)
+        hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
+        return "Relevant memories (newest first):\n" + "\n".join(
+            f"- [{dates.get(h, '')[:19].replace('T', ' ')} UTC] {h}" for h in hits)
     return "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
 
 
