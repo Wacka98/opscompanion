@@ -70,8 +70,7 @@ def tool_selection(calls, expected):
             "recall": tp / len(exp) if exp else 1.0}
 
 # ---- parameter accuracy (automatic, from what the question mentions) ----
-# An ID the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
-ID_TOKEN = re.compile(r"\b[0-9a-f]{32}\b|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b", re.I)
+from opscompanion.guardrails.guardrails import ID_TOKEN   # shared with the runtime guardrail
 
 
 def param_accuracy(calls, question_text, categories):

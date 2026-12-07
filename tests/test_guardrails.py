@@ -89,3 +89,26 @@ def test_reorder_offer_not_flagged():
         {"T1": {"tool_name": "analyze_supplier_quality", "args": {}, "content": "..."}},
     )
     assert r.unbacked_reorder is False
+
+
+ASK = "Delivery performance for nonexistent-seller-id."
+def _refs(seller):
+    return {"T1": {"tool_name": "get_delivery_performance", "args": {"seller_id": seller, "state": ""}, "result": "[]"}}
+
+
+def test_id_passthrough_flags_dropped_id(monkeypatch):
+    monkeypatch.setenv("ID_PASSTHROUGH", "1")
+    r = verify_response("No data found [T1].", _refs(""), question=ASK)
+    assert "id_passthrough" in [v["name"] for v in r.contract_violations]
+
+
+def test_id_passthrough_accepts_passed_id(monkeypatch):
+    monkeypatch.setenv("ID_PASSTHROUGH", "1")
+    r = verify_response("No data found [T1].", _refs("nonexistent-seller-id"), question=ASK)
+    assert "id_passthrough" not in [v["name"] for v in r.contract_violations]
+
+
+def test_id_passthrough_off_by_default(monkeypatch):
+    monkeypatch.delenv("ID_PASSTHROUGH", raising=False)
+    r = verify_response("No data found [T1].", _refs(""), question=ASK)
+    assert "id_passthrough" not in [v["name"] for v in r.contract_violations]

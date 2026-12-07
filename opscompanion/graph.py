@@ -244,6 +244,14 @@ def _retrieve_and_format_memories(latest_human_msg: str) -> str | None:
 
 
 # ── Node 1: agent — decides what to do next ──────────────────
+def _last_question(messages) -> str:
+    """Latest real user message (not an automatic repair note)."""
+    for m in reversed(messages):
+        if getattr(m, "type", "") == "human" and not str(m.content).startswith("[automatic check]"):
+            return str(m.content)
+    return ""
+
+
 def agent_node(state: AgentState):
     thinking = state.get("thinking", False)
 
@@ -303,7 +311,7 @@ def agent_node(state: AgentState):
         _rate_limiter.record_usage(response)
 
     if not getattr(response, "tool_calls", None):
-        result = verify_response(str(response.content), tool_refs)
+        result = verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]))
         log_verification(result)
 
         # Guardrail repair: if a tool contract was broken, ask the model once more
@@ -316,7 +324,7 @@ def agent_node(state: AgentState):
             if BACKEND == "groq":
                 _rate_limiter.record_usage(response)
             if not getattr(response, "tool_calls", None):
-                log_verification(verify_response(str(response.content), tool_refs))
+                log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"])))
 
     return {"messages": [response], "tool_refs": tool_refs, "reorder_retry_done": repair_done}
 

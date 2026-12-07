@@ -24,3 +24,13 @@ def load_contracts(path: str | Path | None = None) -> list[dict]:
             "repair": Template(c["repair"]).render(**ctx),
         })
     return contracts
+
+
+def load_argument_contracts(path=None) -> list[dict]:
+    """argument_contracts from the rules file: name, parameter, repair (Jinja, rendered with ids=, parameter=)."""
+    import yaml
+    from jinja2 import Template
+    path = Path(path or os.getenv("GUARDRAIL_RULES", DEFAULT_PATH))
+    data = yaml.safe_load(path.read_text()) or {}
+    return [{"name": c["name"], "parameter": c["parameter"], "repair": Template(c["repair"])}
+            for c in data.get("argument_contracts", [])]
