@@ -93,3 +93,64 @@ def test_save_repair_off_by_default(monkeypatch):
     r = verify_response(Q28, {})
     assert not r.false_save_claims
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
+
+
+REMEMBER_REQUESTS = [
+    "Remember we deprioritized seller 4a3ca9315b744ce9f8e9374361493884.",
+    "Remember that seller cc419e0650a3c5ba77189a1882b7556a is our preferred supplier for Q3.",
+    "Save: Southeast demand spiked in Q2.",
+    "Save a note that seller 1f50f920176fa81dab994f9023523100 had a quality issue, then show me its reviews.",
+    "Note that seller 1f50f920176fa81dab994f9023523100 failed a quality audit.",
+    "Please keep in mind that SP is our main region.",
+    "Don't forget we paused category 5.",
+    "From now on, treat seller X as a backup.",
+]
+
+NOT_REMEMBER_REQUESTS = [
+    "What's seller 4a3ca9315b744ce9f8e9374361493884's delivery performance?",
+    "Which sellers should I remember to contact?",
+    "What should we stock going forward?",
+    "Show me the top 5 categories by revenue.",
+    "How much did we save on freight?",
+]
+
+
+@pytest.mark.parametrize("text", REMEMBER_REQUESTS)
+def test_remember_request_pattern_matches(text):
+    from opscompanion.guardrails.guardrails import REMEMBER_REQUEST_PATTERN
+    assert REMEMBER_REQUEST_PATTERN.search(text)
+
+
+@pytest.mark.parametrize("text", NOT_REMEMBER_REQUESTS)
+def test_remember_request_pattern_ignores_questions(text):
+    from opscompanion.guardrails.guardrails import REMEMBER_REQUEST_PATTERN
+    assert not REMEMBER_REQUEST_PATTERN.search(text)
+
+
+ACK = "Got it\u2014seller **4a3ca9315b744ce9f8e9374361493884** is now deprioritized."
+ASK = "Remember we deprioritized seller 4a3ca9315b744ce9f8e9374361493884."
+
+
+def test_save_repair_flags_unsaved_remember_request(monkeypatch):
+    monkeypatch.setenv("SAVE_REPAIR", "1")
+    r = verify_response(ACK, {}, question=ASK)
+    assert not r.false_save_claims
+    assert [v["name"] for v in r.contract_violations] == ["save_claim_needs_tool"]
+
+
+def test_save_repair_accepts_saved_remember_request(monkeypatch):
+    monkeypatch.setenv("SAVE_REPAIR", "1")
+    r = verify_response(ACK, SAVED, question=ASK)
+    assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
+
+
+def test_save_repair_ignores_plain_question(monkeypatch):
+    monkeypatch.setenv("SAVE_REPAIR", "1")
+    r = verify_response("Seller X has a 11% late rate.", {}, question="What's seller X's late rate?")
+    assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
+
+
+def test_save_repair_remember_request_off_by_default(monkeypatch):
+    monkeypatch.delenv("SAVE_REPAIR", raising=False)
+    r = verify_response(ACK, {}, question=ASK)
+    assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)

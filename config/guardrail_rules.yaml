@@ -34,7 +34,7 @@ citation_contracts:
 save_contracts:
   - name: save_claim_needs_tool
     repair: >-
-      Your answer says you saved, recorded, noted or will remember something,
-      but save_memory was not called this turn. If the user stated a fact,
-      preference or decision to keep, call save_memory with it now, then answer.
-      If nothing needs saving, remove the claim from your answer.
+      save_memory was not called this turn, but the user asked you to remember
+      something or your answer says it was saved, recorded or noted. If the user
+      stated a fact, preference or decision to keep, call save_memory with it now,
+      then answer. If nothing needs saving, remove any claim that it was saved.
