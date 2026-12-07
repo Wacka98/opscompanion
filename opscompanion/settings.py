@@ -12,7 +12,7 @@ SWITCHES = {
     "HYBRID_MEMORY": False,
     "STOCK_DESC_V2": False,
     "CONTEXT_ACK": True,
-    "EVAL_FULL_HISTORY": False,
+    "EVAL_FULL_HISTORY": True,
     "ID_PASSTHROUGH": True,
 }
 
