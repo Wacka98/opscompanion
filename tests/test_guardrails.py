@@ -108,7 +108,7 @@ def test_id_passthrough_accepts_passed_id(monkeypatch):
     assert "id_passthrough" not in [v["name"] for v in r.contract_violations]
 
 
-def test_id_passthrough_off_by_default(monkeypatch):
-    monkeypatch.delenv("ID_PASSTHROUGH", raising=False)
+def test_id_passthrough_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("ID_PASSTHROUGH", "0")
     r = verify_response("No data found [T1].", _refs(""), question=ASK)
     assert "id_passthrough" not in [v["name"] for v in r.contract_violations]

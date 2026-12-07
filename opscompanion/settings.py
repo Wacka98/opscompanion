@@ -13,7 +13,7 @@ SWITCHES = {
     "STOCK_DESC_V2": False,
     "CONTEXT_ACK": True,
     "EVAL_FULL_HISTORY": False,
-    "ID_PASSTHROUGH": False,
+    "ID_PASSTHROUGH": True,
 }
 
 
