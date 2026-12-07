@@ -131,10 +131,43 @@ OFFER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# SAVE_REPAIR: wider save claims. Promises ("I'll record that"), present tense
+# ("I'm saving"), completed ("I've noted"), passive ("saved to memory") and
+# one-word acknowledgements ("Noted."). "I'll note that <fact>" is left out:
+# analysis answers use it without meaning memory.
+_APOS = r"['’]"
+_OBJ = r"(?:it|this|that|these|those)"
+SAVE_CLAIM_WIDE_PATTERN = re.compile(
+    rf"""(?ix)
+      \bI(?:{_APOS}ll|\s+will|\s+am\s+going\s+to|{_APOS}m\s+going\s+to)\s+(?:also\s+)?(?:
+          record|remember|save|store|memori[sz]e|log
+        | make\s+(?:a\s+)?note
+        | note\s+{_OBJ}\s+(?:down|for)
+        | note\s+down
+        | keep\s+{_OBJ}\s+in\s+mind
+      )\b
+    | \bI(?:{_APOS}m|\s+am)\s+(?:now\s+)?(?:saving|recording|storing|noting\s+(?:{_OBJ}\s+)?down|making\s+a\s+note)\b
+    | \bI(?:{_APOS}ve|\s+have)\s+(?:now\s+|also\s+)?(?:saved|recorded|stored|noted|remembered|logged|memori[sz]ed|made\s+a\s+note)\b
+    | \b(?:saved|stored|recorded|added|written|committed)\s+(?:{_OBJ}\s+)?(?:to|into)\s+(?:(?:my|your|long-term|episodic)\s+)?memory\b
+    | (?:^|[,;:—–-]\s*)[*_]*(?:noted|recorded|saved)[*_]*(?=\s*(?:[.!,;:—–-]|$))
+    """
+)
+# Offers OFFER_PATTERN does not cover ("would you like me to save", "I can save").
+SAVE_OFFER_PATTERN = re.compile(
+    r"""(?ix)
+      \b(?:would|do)\s+you\s+(?:like|want)\b
+    | \b(?:shall|should|can|may)\s+I\b
+    | \bwant\s+me\s+to\b
+    | \bI\s+can\s+(?:also\s+)?(?:save|record|store|remember|note)\b
+    """
+)
+_SAVE_NEGATION = re.compile(r"(?i)\b(?:not|never|nothing|no)\b|n['’]t\b")
+
 # Tool contracts: loaded once from templates/guardrail_rules.yaml (or GUARDRAIL_RULES).
 _CONTRACTS = load_contracts()
 _ARG_CONTRACTS = load_argument_contracts()
 _CITATION_CONTRACTS = load_section("citation_contracts")
+_SAVE_CONTRACTS = load_section("save_contracts")
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -155,6 +188,19 @@ def _makes_claim(pattern: re.Pattern, text: str) -> bool:
     """True if any sentence matches the claim pattern and isn't a follow-up offer."""
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
         if pattern.search(sentence) and not OFFER_PATTERN.search(sentence):
+            return True
+    return False
+
+
+def _makes_save_claim(text: str) -> bool:
+    """True if a sentence claims or promises a save. Questions, offers and
+    negated claims ("nothing was saved to memory") don't count."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        s = sentence.strip()
+        if not s or s.endswith("?") or OFFER_PATTERN.search(s) or SAVE_OFFER_PATTERN.search(s):
+            continue
+        m = SAVE_CLAIM_WIDE_PATTERN.search(s)
+        if m and not _SAVE_NEGATION.search(s[max(0, m.start() - 25):m.start()]):
             return True
     return False
 
@@ -221,6 +267,12 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "") -> V
                 if data_tags and not (cited & data_tags):
                     for cc in _CITATION_CONTRACTS:
                         result.contract_violations.append({"name": cc["name"], "repair": cc["repair"].render()})
+            if enabled("SAVE_REPAIR") and "save_memory" not in called:
+                if _makes_save_claim(final_answer):
+                    result.false_save_claims = True
+                if result.false_save_claims:
+                    for sc in _SAVE_CONTRACTS:
+                        result.contract_violations.append({"name": sc["name"], "repair": sc["repair"].render()})
         except Exception as e:  # never let a broken check affect the answer
             logger.exception("[guardrails] verify_response failed: %s", e)
             span.set_attribute("evaluator.check_error", str(e))

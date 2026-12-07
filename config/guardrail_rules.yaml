@@ -29,3 +29,12 @@ citation_contracts:
       Your answer uses tool results but cites none of them. Answer again, putting the
       matching citation tag (for example [T1]) after every figure taken from a tool
       result. Use only the results you already have; do not call tools again.
+
+# SAVE_REPAIR: the answer claims or promises a save but save_memory was not called.
+save_contracts:
+  - name: save_claim_needs_tool
+    repair: >-
+      Your answer says you saved, recorded, noted or will remember something,
+      but save_memory was not called this turn. If the user stated a fact,
+      preference or decision to keep, call save_memory with it now, then answer.
+      If nothing needs saving, remove the claim from your answer.
