@@ -163,6 +163,8 @@ def run_question(question, thinking, run_idx, mode_label):
                                              "eval.turn_index": i,
                                              "eval.mode": mode_label,
                                              "eval.run": run_idx}) as tspan:
+                if turn.get("new_session"):
+                    history.clear()                         # new conversation; memory is kept
                 rec, new = run_turn(question["id"], i, turn, history, saved, thinking)
                 _trace_turn(tspan, rec)
             turns.append(rec)
