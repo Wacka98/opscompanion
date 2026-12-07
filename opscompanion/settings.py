@@ -17,6 +17,7 @@ SWITCHES = {
     "CITATION_REPAIR": True,
     "MEMORY_RECENCY": True,
     "SAVE_REPAIR": True,
+    "RECENCY_TIEBREAK": False,
 }
 
 

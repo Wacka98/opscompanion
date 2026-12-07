@@ -94,8 +94,9 @@ def search_memory(query_text: str) -> str:
     if enabled("MEMORY_RECENCY"):
         dates = _memory_store.created_at_for(hits)
         hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
-        return "Relevant memories (newest first):\n" + "\n".join(
-            f"- [{dates.get(h, '')[:19].replace('T', ' ')} UTC] {h}" for h in hits)
+        from opscompanion.memory_store import format_recency
+        return "Relevant memories (newest first):\n" + format_recency(
+            hits, dates, tiebreak=enabled("RECENCY_TIEBREAK"))
     return "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
 
 

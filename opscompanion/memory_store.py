@@ -123,3 +123,18 @@ class MemoryStore:
         )
         points = sorted(points, key=lambda p: p.payload.get("created_at", ""), reverse=True)
         return [p.payload["text"] for p in points[:k] if p.payload.get("text")]
+
+
+def format_recency(hits: list[str], dates: dict[str, str], tiebreak: bool = False) -> str:
+    """Render hits (already newest first) as '- [YYYY-MM-DD HH:MM:SS UTC] text' lines.
+    With tiebreak, hits whose times fall in the same second also show milliseconds,
+    so two facts saved in quick succession can be told apart."""
+    secs = [dates.get(h, "")[:19].replace("T", " ") for h in hits]
+    lines = []
+    for h, sec in zip(hits, secs):
+        stamp = sec
+        if tiebreak and sec and secs.count(sec) > 1:
+            frac = dates.get(h, "")[19:]
+            stamp = f"{sec}.{frac[1:4] if frac.startswith('.') else '000'}"
+        lines.append(f"- [{stamp} UTC] {h}")
+    return "\n".join(lines)
