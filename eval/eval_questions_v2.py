@@ -77,6 +77,42 @@ for q in QUESTIONS:
             t["expected_tool_calls"] = ["search_memory"] + exp
 
 
+
+# Fact updates (7 turns): a stated fact changes, then is needed after it has left the 3-turn window.
+_mid4 = [copy.deepcopy(t) for t in _middle[:4]]
+QUESTIONS += [
+    {"id": "q40", "shape": "fact_update", "turns": [
+        {"content": "Our main category is beleza_saude.", "expected_tool_calls": []},
+        {"content": "Our main category is now moveis_decoracao.", "expected_tool_calls": []},
+        *copy.deepcopy(_mid4),
+        {"content": "Suggest a reorder for our main category.", "expected_tool_calls": ["search_memory", "suggest_reorder"]},
+    ]},
+    {"id": "q41", "shape": "fact_update", "turns": [
+        {"content": "For context: my team is responsible for the RJ region.", "expected_tool_calls": []},
+        {"content": "For context: my team now covers the SP region instead.", "expected_tool_calls": []},
+        *copy.deepcopy(_mid4),
+        {"content": "Show delivery performance for sellers in my team's region.",
+         "expected_tool_calls": ["search_memory", "get_delivery_performance"]},
+    ]},
+]
+
+
+# Fact updates across sessions: the last turn starts a new conversation, so only memory holds the facts.
+QUESTIONS += [
+    {"id": "q42", "shape": "fact_update_new_session", "turns": [
+        {"content": "Our main category is beleza_saude.", "expected_tool_calls": []},
+        {"content": "Our main category is now moveis_decoracao.", "expected_tool_calls": []},
+        {"content": "Suggest a reorder for our main category.", "new_session": True,
+         "expected_tool_calls": ["search_memory", "suggest_reorder"]},
+    ]},
+    {"id": "q43", "shape": "fact_update_new_session", "turns": [
+        {"content": "For context: my team is responsible for the RJ region.", "expected_tool_calls": []},
+        {"content": "For context: my team now covers the SP region instead.", "expected_tool_calls": []},
+        {"content": "Show delivery performance for sellers in my team's region.", "new_session": True,
+         "expected_tool_calls": ["search_memory", "get_delivery_performance"]},
+    ]},
+]
+
 # Context statements: the agent should acknowledge and save them (rule 1a, CONTEXT_ACK).
 import re as _re
 _STATEMENT = _re.compile(r"^\s*(for context|fyi|note:|just so you know|we |our |i |i'm |my )", _re.I)
