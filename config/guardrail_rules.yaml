@@ -11,3 +11,13 @@ tool_contracts:
     repair: >-
       Your answer recommends a reorder, but {{ tool }} was not called this turn.
       Call it for the category first, then answer again using its result.
+
+# Argument contracts: if the user names an identifier and a tool that takes this
+# parameter is called, the identifier must reach at least one tool call this turn.
+argument_contracts:
+  - name: id_passthrough
+    parameter: seller_id
+    repair: >-
+      The user named {{ ids }}, but no tool call used it. Call the tool again with
+      {{ parameter }} set to exactly that value, even if it looks unusual. If nothing
+      is found, say so plainly.

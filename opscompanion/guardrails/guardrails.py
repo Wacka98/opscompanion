@@ -28,7 +28,8 @@ from typing import get_type_hints, get_origin, get_args, Union, Any
 
 from opentelemetry import trace
 
-from opscompanion.guardrails.guardrail_rules import load_contracts
+from opscompanion.guardrails.guardrail_rules import load_contracts, load_argument_contracts
+from opscompanion.settings import enabled
 
 tracer = trace.get_tracer("opscompanion.guardrails")
 logger = logging.getLogger("opscompanion.guardrails")
@@ -131,6 +132,21 @@ OFFER_PATTERN = re.compile(
 
 # Tool contracts: loaded once from templates/guardrail_rules.yaml (or GUARDRAIL_RULES).
 _CONTRACTS = load_contracts()
+_ARG_CONTRACTS = load_argument_contracts()
+
+
+# An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
+ID_TOKEN = re.compile(r"\b[0-9a-f]{32}\b|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b", re.I)
+
+
+def _missing_ids(question: str, tool_refs: dict, parameter: str) -> list[str]:
+    """IDs named in the question that reached no tool call, when a tool taking `parameter` ran."""
+    named = list(dict.fromkeys(ID_TOKEN.findall(question or "")))
+    refs = list((tool_refs or {}).values())
+    if not named or not any(parameter in (r.get("args") or {}) for r in refs):
+        return []
+    used = " ".join(str(r.get("args")) for r in refs if r.get("tool_name") != "search_memory")
+    return [i for i in named if i not in used]
 
 
 def _makes_claim(pattern: re.Pattern, text: str) -> bool:
@@ -164,7 +180,7 @@ class VerificationResult:
         return bool(self.is_serious or self.orphaned_results)
 
 
-def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
+def verify_response(final_answer: str, tool_refs: dict, question: str = "") -> VerificationResult:
     """Deterministic check — no LLM involved. Never raises; a broken
     check should never block an answer (Option B)."""
     with tracer.start_as_current_span(
@@ -191,6 +207,12 @@ def verify_response(final_answer: str, tool_refs: dict) -> VerificationResult:
             for c in _CONTRACTS:
                 if c["requires_tool"] not in called and _makes_claim(c["claim_re"], final_answer):
                     result.contract_violations.append({"name": c["name"], "repair": c["repair"]})
+            if enabled("ID_PASSTHROUGH"):
+                for ac in _ARG_CONTRACTS:
+                    missing = _missing_ids(question, tool_refs, ac["parameter"])
+                    if missing:
+                        result.contract_violations.append({"name": ac["name"], "repair": ac["repair"].render(
+                            ids=", ".join(missing), parameter=ac["parameter"])})
         except Exception as e:  # never let a broken check affect the answer
             logger.exception("[guardrails] verify_response failed: %s", e)
             span.set_attribute("evaluator.check_error", str(e))
