@@ -194,33 +194,36 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    Q["User message"] --> IN{"New in-scope request?<br/>(topic word, not a context statement)"}
-    IN -->|yes| AM["Graph adds a search_memory call itself<br/>(memory-first)"]
-    AM --> TN
-    IN -->|no| CTX
-    CTX["Build the model input<br/>system prompt + context window (last 3 turns + digest)<br/>+ relevant memories as background"] --> LLM["agent_node: model call"]
-    LLM --> TC{"Tool calls?"}
-    TC -->|yes| TN
-    subgraph TOOLS["tool_node"]
+    Q(["User message"]) --> IN{"New request about the business?<br/>(topic word, not a context statement)"}
+    IN -->|"yes: graph searches memory first"| AM["Automatic search_memory call<br/>(memory-first)"]
+    IN -->|"no: the model decides what to call"| CTX
+
+    subgraph TOOLS["tool_node: runs every tool call"]
         TN["🛡️ Input guardrail: validate_tool_input<br/>coerces each argument to its type"] --> RUN["Run the tool<br/>(read-only SQL or memory)"]
         RUN --> TAG["Result truncated if long,<br/>tagged T# (data) or M# (memory)"]
     end
-    TAG --> CTX
-    TC -->|no| V["🛡️ Output guardrail: verify_response<br/>citations valid, save claims, tool contracts"]
+
+    AM -->|"runs as a tool call"| TN
+    TAG -->|"results go back to the model"| CTX
+
+    CTX["Build the model input, every time:<br/>system prompt + digest of older turns<br/>+ last 3 turns in full (incl. this turn's tool results)<br/>+ relevant memories as background"] --> LLM["agent_node: model call"]
+    LLM --> TC{"Did the model ask<br/>for tools?"}
+    TC -->|"yes: tool calls"| TN
+    TC -->|"no: it answered"| V["🛡️ Output guardrail: verify_response<br/>citations valid, save claims, tool contracts"]
     V --> BR{"Contract broken<br/>and no retry yet this turn?"}
-    BR -->|yes| RP["Repair note, one retry"]
-    RP --> LLM
-    BR -->|no| A["Answer with T# citations<br/>unfixed issues logged, span ERROR"]
+    BR -->|"yes"| RP["Repair note sent to the model<br/>(one retry per turn)"]
+    RP -->|"model answers again,<br/>or asks for tools"| LLM
+    BR -->|"no"| A(["Final answer with T# citations<br/>anything still broken is logged, span ERROR"])
+
     classDef guard fill:#fff4e5,stroke:#e8a33d,color:#222
     class TN,V,BR,RP guard
 ```
 
-The guardrails sit at two points in that loop:
+The model is called in a loop: each call either asks for tools, which run and feed their results into the next call, or gives an answer. Every call gets the full input, rebuilt each time. The guardrails sit at two points in that loop:
 
 - **Before a tool runs** (`guardrails/guardrails.py`, `validate_tool_input`, a decorator on every tool in `tools/tools.py`): each argument is coerced to the type the tool declares, for example a category given as the number `4471` becomes the text `"4471"`. It never raises; a value it can't coerce is passed on unchanged.
 - **After the model answers** (`verify_response`, called from `agent_node` in `graph.py`): the answer is checked against the tool calls made this turn. Invalid `[T#]`/`[M#]` citations and uncited data results are logged. The contracts in `config/guardrail_rules.yaml` decide what gets repaired: reorder advice needs `suggest_reorder`, a named seller ID must reach a tool (`ID_PASSTHROUGH`), an answer built on tool results must cite one (`CITATION_REPAIR`), and a claimed or requested save needs `save_memory` (`SAVE_REPAIR`). A broken contract sends the model back once with the contract's repair note; whatever is still broken after that is logged and its span marked ERROR.
 - **Inside the tools**, category names are matched loosely and an unknown one returns close suggestions instead of an empty result.
-
 
 **Where the code lives**
 
