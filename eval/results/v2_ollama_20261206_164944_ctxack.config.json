@@ -1,0 +1,18 @@
+{
+  "switches": {
+    "MEMORY_FIRST": true,
+    "GUARDRAIL_REPAIR": true,
+    "CONTEXT_MGMT": false,
+    "HYBRID_MEMORY": false,
+    "STOCK_DESC_V2": false,
+    "CONTEXT_ACK": true,
+    "EVAL_FULL_HISTORY": false
+  },
+  "lineage": {
+    "git_commit": "186889c",
+    "git_dirty": true,
+    "data_sha256": "5bc1c42e2afe5d69",
+    "agent_backend": "ollama",
+    "agent_model": "gpt-oss:20b"
+  }
+}

@@ -31,3 +31,6 @@ eval/results/archive/
 eval/overnight.log
 eval/*.log
 *.code-workspace
+
+# build output
+*.egg-info/
