@@ -139,22 +139,77 @@ The consistency and category-resolution tests need `data/olist.db`; they are ski
 
 ## Architecture
 
+**How the parts fit together**
+
+```mermaid
+flowchart LR
+    U([User]) --> UI["app.py + ui/<br/>Streamlit"]
+    UI --> AG["agent.py"]
+    AG --> G["graph.py<br/>LangGraph<br/>agent_node ↔ tool_node"]
+
+    subgraph CORE["opscompanion package"]
+        G
+        P["prompting/<br/>system prompt,<br/>context window"]
+        L["llm/<br/>backend selector,<br/>rate limiter"]
+        TL["tools/tools.py"]
+        MS["memory_store.py"]
+        GR["guardrails/<br/>verify_response,<br/>contracts"]
+        OB["observability.py"]
+        SET["settings.py<br/>switches"]
+    end
+
+    subgraph CFG["config and templates"]
+        TPL["templates/system_prompt.j2"]
+        REG["config/tool_registry.yaml"]
+        RULES["config/guardrail_rules.yaml"]
+    end
+
+    subgraph EXT["services"]
+        OL[("Ollama<br/>self-hosted")]
+        GQ[("Groq API")]
+        DB[("SQLite<br/>data/olist.db")]
+        QD[("Qdrant<br/>memory")]
+        PX[("Phoenix<br/>traces")]
+    end
+
+    G --> P
+    G --> L
+    G --> TL
+    G --> GR
+    G -.-> OB
+    SET -.-> G
+    TL --> DB
+    TL --> MS
+    MS --> QD
+    L --> OL
+    L -. fallback .-> GQ
+    OB --> PX
+    TPL --> P
+    REG --> P
+    RULES --> P
+    RULES --> GR
 ```
-app.py ─► ui/ (Streamlit views)
-            │
-            ▼
-agent.py ─► opscompanion/graph.py (LangGraph: agent_node ↔ tool_node loop; memory-first, guardrail repair)
-              ├─► tools/tools.py ─► db.py (read-only SQLite)
-              │                └─► memory_store.py (Qdrant)
-              ├─► tools/tool_registry.py ◄─ config/tool_registry.yaml
-              ├─► guardrails/guardrails.py ◄─ guardrails/guardrail_rules.py ◄─ config/guardrail_rules.yaml
-              ├─► prompting/prompts.py ◄─ templates/system_prompt.j2 (+ tool list and contract rules from config/)
-              ├─► prompting/context.py (rolling context window)
-              ├─► llm/backend_selector.py (Ollama / Groq auto-failover)
-              ├─► llm/rate_limiter.py
-              ├─► settings.py (behaviour switches and their defaults)
-              └─► observability.py (Phoenix / OpenTelemetry)
+
+**How a question is answered** (one user turn; the repair retry happens at most once per turn)
+
+```mermaid
+flowchart TD
+    Q["User message"] --> IN{"In-scope question?<br/>(not a context statement)"}
+    IN -->|yes| SM["search_memory, called by the graph<br/>full question + each my/our phrase,<br/>newest first"]
+    IN -->|no| CW
+    SM --> CW["Context window<br/>last 3 turns in full + digest"]
+    CW --> LLM["agent_node: model call"]
+    LLM --> TC{"Tool calls?"}
+    TC -->|yes| TN["tool_node: run tools<br/>results tagged T# (data) / M# (memory)"]
+    TN --> LLM
+    TC -->|no| V["verify_response<br/>citations, save claims, tool contracts"]
+    V --> BR{"Contract broken<br/>and no retry yet this turn?"}
+    BR -->|yes| RP["Repair note, one retry"]
+    RP --> LLM
+    BR -->|no| A["Answer with T# citations<br/>unfixed issues logged, span ERROR"]
 ```
+
+**Where the code lives**
 
 ```
 opscompanion/        the package: graph, db, memory_store, observability, paths, settings
@@ -285,6 +340,22 @@ The shipped configuration, `refq`, was judged on 8 December. On the questions `c
 ### Experiments: one switch at a time
 
 Each candidate change sits behind a switch, so every configuration ran on the same code and question set. A switch becomes a default only if pass@1 holds or improves in both modes and the problem it targets improves. Since 8 December each switch is compared with a baseline run straight before it in the same job, because results drifted within one day with identical code (see Findings).
+
+```mermaid
+flowchart LR
+    QS["Question set<br/>43 questions"] --> RUN["run_eval_v2.py<br/>2 modes × 5 runs"]
+    SW["Baseline, then switch on<br/>back to back"] --> RUN
+    RUN --> RES[("eval/results/<br/>JSONL, ground truth, lineage")]
+    RES --> M["metrics_v2.py<br/>pass@1, adherence, tool P/R"]
+    RES --> J["deepeval_score_v2.py<br/>LLM judge"]
+    RES --> SQL["sql.py<br/>DuckDB across sweeps"]
+    RUN -.-> PX[("Phoenix<br/>traces, annotations")]
+    J -.-> PX
+    M --> D{"pass@1 ≥ baseline in both modes<br/>and target improves?"}
+    SQL --> D
+    D -->|yes| ON["Default on"]
+    D -->|no| OFF["Stays off"]
+```
 
 **Current eval** (43 questions, full tool history, 16k context; 430 runs per sweep)
 
