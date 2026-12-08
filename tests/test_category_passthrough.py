@@ -63,7 +63,7 @@ def test_ignores_turns_that_saved(monkeypatch):
     assert "category_passthrough" not in names(r)
 
 
-def test_category_passthrough_off_by_default(monkeypatch):
-    monkeypatch.delenv("CATEGORY_PASSTHROUGH", raising=False)
+def test_category_passthrough_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "0")
     r = verify_response(DECLINE, MEM, question=Q10)
     assert "category_passthrough" not in names(r)
