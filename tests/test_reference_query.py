@@ -60,6 +60,6 @@ def test_on_without_phrase_is_unchanged():
     assert store.calls == [q]
 
 
-def test_reference_query_off_by_default(monkeypatch):
-    monkeypatch.delenv("REFERENCE_QUERY", raising=False)
+def test_reference_query_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("REFERENCE_QUERY", "0")
     assert not enabled("REFERENCE_QUERY")
