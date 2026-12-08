@@ -225,6 +225,13 @@ The model is called in a loop: each call either asks for tools, which run and fe
 - **After the model answers** (`verify_response`, called from `agent_node` in `graph.py`): the answer is checked against the tool calls made this turn. Invalid `[T#]`/`[M#]` citations and uncited data results are logged. The contracts in `config/guardrail_rules.yaml` decide what gets repaired: reorder advice needs `suggest_reorder`, a named seller ID must reach a tool (`ID_PASSTHROUGH`), an answer built on tool results must cite one (`CITATION_REPAIR`), and a claimed or requested save needs `save_memory` (`SAVE_REPAIR`). A broken contract sends the model back once with the contract's repair note; whatever is still broken after that is logged and its span marked ERROR.
 - **Inside the tools**, category names are matched loosely and an unknown one returns close suggestions instead of an empty result.
 
+Two separate limits keep a turn bounded:
+
+- **One repair retry per turn.** Only the output guardrail's repair counts here; if several contracts are broken, their repair notes go into that one retry together.
+- **A step limit per turn** (`RECURSION_LIMIT`, 15 by default, in `graph.py`). Every run of `agent_node` (one model call) and every run of `tool_node` (one round of tool calls) is a step, so after the memory-first search a turn has room for about six rounds of tools before its answer. These are not retries: the model chooses each call. A turn that reaches the limit ends with `GraphRecursionError` and no answer.
+- Each model call also has a hard timeout (`LLM_CALL_HARD_TIMEOUT`, 180 s).
+- **Tool results are capped** at 1,500 characters before the model sees them (`MAX_TOOL_RESULT_CHARS`); a longer result is cut at a whole row and gets a note. `TOOL_RESULT_FIT` (off, being tested) raises the cap to 2,500 so a top-10 result fits whole, and changes the note so it no longer asks the model to call again (see Findings).
+
 **Where the code lives**
 
 ```
@@ -287,6 +294,8 @@ A turn counts as **completed** only if it produced an answer, called every expec
 | out_of_domain | both | 1.00 | 1.00 | 1.00 | 1.00 / 1.00 | n/a | 1.00 | n/a |
 
 Overall pass@1 is **0.977** in both modes over 43 questions, measured against a baseline run straight before it (`base7`, 0.977 / 0.963). The only remaining failure is q10, which now declines its numeric category in both modes (a documented trade-off). q28 and q43, which failed with thinking on in earlier sweeps, pass in every run. With full tool history and the context window, the long threads pass in both modes.
+
+Since 8 December `CATEGORY_PASSTHROUGH` is also on by default (sweep `catpass`, 0.995 / 0.977, against `base8`, 0.972 / 0.977, run straight before it): q10 now passes in both modes. In that session q38 with thinking on failed every run, with the switch on and off, because turn 12 reached the step limit (see Findings); the table above is still `refq` until the fix for that is measured.
 
 **The pre-7-December shipped configuration** (`idpass`, 39 questions, questions-and-answers history, 8k context) reached 0.949 / 0.974, with every one of 290 named seller IDs reaching a tool; see the experiments table.
 
@@ -385,7 +394,9 @@ flowchart LR
 | `saverep2` | `base5` + `SAVE_REPAIR`, run straight after | 0.972 / **0.963** | q10 off and on 0/5, q42 off 4/5 (a timestamp tie the switch never touched), q43 on 2/5 | **on by default** |
 | `tbq_off` / `tbq_on` | `RECENCY_TIEBREAK` off / on; q40 and q42 only, 10 runs per mode | 1.00 / 1.00 on both | none | off (no measurable effect) |
 | `base7` | `saverep2` defaults | 0.977 / 0.963 | q10 off and on 0/5, q43 on 2/5 | baseline for `refq` |
-| `refq` | `base7` + `REFERENCE_QUERY`, run straight after | **0.977 / 0.977** | q10 off and on 0/5 | **on by default; shipped** |
+| `refq` | `base7` + `REFERENCE_QUERY`, run straight after | **0.977 / 0.977** | q10 off and on 0/5 | **on by default** |
+| `base8` | `refq` defaults, run a day later | 0.972 / 0.977 | q10 off 0/5, q38 on 0/5 (step limit), q42 off 4/5 | baseline for `catpass` |
+| `catpass` | `base8` + `CATEGORY_PASSTHROUGH`, run straight after | **0.995** / 0.977 | q38 on 0/5 (step limit, not the switch), q42 off 4/5 | **on by default; shipped** |
 
 **Previous eval** (39 questions, or 37 before long threads; questions-and-answers history, 8k context)
 
@@ -423,6 +434,8 @@ A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thi
 - **Citation repair restored missing tags without changing anything else.** An answer built on tool results that cites none of them now gets one retry. Adherence on compound questions with thinking on rose from 0.93 to 1.00 (q19), with every other result identical. On its own, memory recency made the model leave out tags more often (q13, q19 and late long-thread turns); together with citation repair, those cases fell from about two dozen turns to 7.
 - **False and missing saves are now repaired.** With memory recency on, q28's first turn ("Remember we deprioritized seller …") was answered "Got it—I'll record that…", or just "Got it—seller … is now deprioritized", without calling `save_memory`, so the next turn found nothing. The old save-claim check matched only past tense, and the second answer claims nothing at all. `SAVE_REPAIR` gives the agent one retry when `save_memory` wasn't called and either the answer claims or promises a save ("I'll record", "Noted.", "saved to memory") or the user's message asks to remember something ("Remember…", "Note that…", "Keep in mind…"). Before shipping, both checks were run over two earlier sweeps (2,140 turns): after one refinement (descriptions such as "no decisions are stored in memory" no longer count), the claim check fired only on two real false claims, and the request check matched 11 remember requests, all already saved except q28's. Against a baseline run straight before it, q28 with thinking on went from 1/5 to 5/5.
 - **Memory search missed a fact worded differently.** Search embeds the whole question, so "Show delivery performance for sellers in my team's region." scored only 0.19 (cosine, `all-MiniLM-L6-v2`) against the saved fact "User's team now covers the SP region instead of RJ.", below the 0.3 cut-off, and q43 found nothing. Lowering the cut-off couldn't separate right from wrong, since unrelated facts scored up to 0.24. The phrase "my team's region" on its own scores 0.46–0.69 against every wording of the team fact and at most 0.22 against unrelated ones. `REFERENCE_QUERY` also searches with each "my/our …" phrase in the question. Against a back-to-back baseline, q43 with thinking on went from 2/5 to 5/5 and no other question changed; the 32 questions without such a phrase make exactly the same search as before.
+- **The agent declined a category it hadn't checked.** q10 asks for stock risk for category "4471". With thinking off the agent replied that the tool needs a category name, without calling it; once it called the tool with an empty category, which returns every category. The tool would have answered "no data found" with close suggestions. `CATEGORY_PASSTHROUGH` works like ID passthrough: a category named in the question must reach a tool call, or the agent gets one retry with the exact value. It skips turns that save to memory and remember requests. Run over 860 earlier question runs it fired only on q10; against a back-to-back baseline q10 with thinking off went from 0/5 to 5/5, and in one run it caught the empty-category call and repaired it.
+- **A cut tool result sent the model into a loop.** `analyze_supplier_quality` with its default top 10 returns about 1,750 characters, over the 1,500-character cap, so 139 of its 162 calls in `refq` were cut (and 50 of 350 `get_delivery_performance` calls, across 13 of the 43 questions). The cut result ended with "Ask a narrower question (e.g. … lower top_n) for full detail". On 8 December, with thinking on, the model took that literally in q38 turn 12 ("cross-check the top supplier quality rankings … then suggest a reorder"): it called the tool with top_n 10, 20, 5, 10 and 9, then `suggest_reorder`, and the turn reached the 15-step limit before answering, in all 10 runs that day, with or without `CATEGORY_PASSTHROUGH`. The same turn had finished in 3–4 model calls the day before. The step limit did its job; the note was the problem, since the model reads it as an instruction and even 9 rows don't fit. `TOOL_RESULT_FIT` (off, being tested) raises the cap to 2,500 characters and replaces the note.
 - **Two saves in the same second looked identical.** Memory recency shows save times to the second, so when an old and a new fact were saved within one second (fast turns with thinking off), the model saw equal times and once asked which applied (q42, 1 of 5 runs). The order was already right. `RECENCY_TIEBREAK` shows milliseconds only in that case; in a targeted check (q40 and q42, 10 runs per mode) tied runs passed with and without it, so it stays off.
 - **The agent never forgot the fact; it cut corners instead.** In every long-thread configuration, turn 15 used the fact from turn 1 (RJ, beleza_saude) in 12 of 12 runs. The failures were all in the middle turns, mostly turn 9 ("Given regional demand for cama_mesa_banho and its stock risk, should we reorder?"). With a long history, the agent called only `suggest_reorder`: it reused a stock-risk result from turns 1 and 7, and skipped regional demand altogether, although that had only been fetched for a different category. No contract fired, because `suggest_reorder` was called.
 - **The context window fixes that and cuts tokens by a third.** With full tool history, the window removed every failed turn (pass@1 0.33 / 0.83 → 1.00 / 1.00) and cut average input from 227,314 to 153,256 tokens per 15-turn run, while still using the turn-1 fact in every run. It is on by default. With the window on, the largest single model call in a 15-turn thread was 5,185 tokens, which is why the eval now passes full history with a 16k context: it measures what the app does, with room to spare.
@@ -433,26 +446,39 @@ A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thi
 - **An accurate tool description made things worse.** Describing `check_stock_risk` as "sales velocity" rather than "stockout risk" (matching the no-inventory rule) dropped pass@1 to 0.81 / 0.95 and broke questions in both modes. Together with the earlier prompt experiments below: wording changes need measuring, however sensible they look.
 - **Exact-ID memory matching showed no effect here.** Retrieval recall was already 1.0 in `base`, so the eval couldn't show a benefit. It stays available behind its switch.
 - **Changing the judge's input alone moved faithfulness by up to ±0.08.** Re-judging the same `final` answers with tool arguments visible raised single-tool faithfulness from 0.88 to 0.96 (derived facts like "last 10 years" from a 3650-day lookback were no longer flagged) but lowered memory follow-ups from 0.97 to 0.90. Faithfulness differences under about 0.08 are therefore treated as judge noise unless confirmed against the tool trace.
-- **The two reasoning modes now complete the same share of tasks** (0.977 each) and fail on the same question: q10, which declines its numeric category in both modes in every sweep since 7 December.
+- **The two reasoning modes failed on the same question for a day**: q10, which declined its numeric category in both modes in every sweep on 7 December, until `CATEGORY_PASSTHROUGH`.
 - **Error recovery was not exercised.** No data-tool call failed, so the recovery metric has no data.
 
-**Switches** (defaults in `opscompanion/settings.py`; override with an environment variable of the same name)
+**Switches** (defaults in `opscompanion/settings.py`)
 
-| Switch | Default | Effect |
-|---|---|---|
-| `MEMORY_FIRST` | on | Graph calls `search_memory` before the model on in-scope questions (not on context statements) |
-| `GUARDRAIL_REPAIR` | on | One retry when an answer breaks a tool contract |
-| `CONTEXT_ACK` | on | Prompt rule 1a: acknowledge and save context statements instead of running data tools |
-| `CONTEXT_MGMT` | on | 3-turn window with importance filter and digest |
-| `ID_PASSTHROUGH` | on | Contract: a seller ID named in the question must reach a tool call; otherwise one retry with the exact ID |
-| `CITATION_REPAIR` | on | Contract: an answer built on tool results must cite at least one; otherwise one retry |
-| `MEMORY_RECENCY` | on | Memory search lists results newest first with save times; prompt rule 1b: the newer fact replaces the older |
-| `SAVE_REPAIR` | on | One retry when `save_memory` wasn't called but the answer claims or promises a save, or the user asked to remember something |
-| `REFERENCE_QUERY` | on | Memory search also searches with each "my/our …" phrase in the question |
-| `RECENCY_TIEBREAK` | off | Show milliseconds when two memories were saved in the same second |
-| `HYBRID_MEMORY` | off | Exact-ID match before similarity search in memory |
-| `STOCK_DESC_V2` | off | "Sales velocity" wording for `check_stock_risk` |
-| `EVAL_FULL_HISTORY` | on | Eval only: pass full tool calls and results between turns, as the app does |
+| Switch | Default | Where it acts | Effect |
+|---|---|---|---|
+| `MEMORY_FIRST` | on | graph | Graph calls `search_memory` before the model on in-scope questions (not on context statements) |
+| `GUARDRAIL_REPAIR` | on | graph | One retry per turn when an answer breaks a contract. Turns the repair of every contract below on or off |
+| `CONTEXT_ACK` | on | prompt | Rule 1a: acknowledge and save context statements instead of running data tools |
+| `CONTEXT_MGMT` | on | graph | Context window: last 3 turns in full, a digest of older ones |
+| `ID_PASSTHROUGH` | on | output guardrail | Contract: a seller ID named in the question must reach a tool call |
+| `CITATION_REPAIR` | on | output guardrail | Contract: an answer built on tool results must cite at least one |
+| `SAVE_REPAIR` | on | output guardrail | Contract: a claimed or promised save, or a remember request, needs `save_memory` |
+| `CATEGORY_PASSTHROUGH` | on | output guardrail | Contract: a category named in the question must reach a tool call |
+| `MEMORY_RECENCY` | on | memory search + prompt | Results newest first with save times; rule 1b: the newer fact replaces the older |
+| `REFERENCE_QUERY` | on | memory search | Also searches with each "my/our …" phrase in the question |
+| `RECENCY_TIEBREAK` | off | memory search | Milliseconds when two memories were saved in the same second |
+| `TOOL_RESULT_FIT` | off (testing) | tool results | Cap 2,500 instead of 1,500 characters; a cut result no longer asks for another call |
+| `HYBRID_MEMORY` | off | memory search | Exact-ID match before similarity search |
+| `STOCK_DESC_V2` | off | tool description + prompt | "Sales velocity" wording for `check_stock_risk` |
+| `EVAL_FULL_HISTORY` | on | eval only | Pass full tool calls and results between turns, as the app does |
+
+**How to toggle a switch.** Set an environment variable of the same name to `1` (on) or `0` (off): in `.env` for the app and Docker, or on the command line for one run (`CATEGORY_PASSTHROUGH=0 uv run streamlit run app.py`, `TOOL_RESULT_FIT=1 EVAL_LABEL=fit uv run python eval/run_eval_v2.py both 5`). A variable set in the shell wins over `.env`, and anything unset uses the default in `settings.py`. Set switches before starting: `MEMORY_FIRST`, `GUARDRAIL_REPAIR` and `CONTEXT_MGMT` are read once when the graph loads, and the prompt switches (`CONTEXT_ACK`, `MEMORY_RECENCY`, `STOCK_DESC_V2`) are built into the system prompt at startup, so restart the app after changing them. Every eval run records the value of every switch in its `.config.json`.
+
+**How the switches interact**
+
+- **The contracts need `GUARDRAIL_REPAIR`.** `ID_PASSTHROUGH`, `CITATION_REPAIR`, `SAVE_REPAIR` and `CATEGORY_PASSTHROUGH` only decide what counts as broken. With `GUARDRAIL_REPAIR=0` a broken contract is still found, logged and shown in its span, but the model is not sent back. The tool contracts in `config/guardrail_rules.yaml` (such as reorder advice needing `suggest_reorder`) are always checked.
+- **All contracts share the one retry.** If several are broken in one answer, their repair notes are sent together in that single retry, and nothing is retried a second time.
+- **The save and category checks stay out of each other's way.** `CATEGORY_PASSTHROUGH` skips any turn that called `save_memory` or is a remember request, so "Remember category cama_mesa_banho had unusual demand" is left to `SAVE_REPAIR` and is not sent to a data tool.
+- **The memory switches stack.** `REFERENCE_QUERY` decides what is searched, `MEMORY_RECENCY` how the results are ordered and shown, and `RECENCY_TIEBREAK` only changes anything when `MEMORY_RECENCY` is on. They apply to every `search_memory` call, whether the graph made it (`MEMORY_FIRST`) or the model did.
+- **`MEMORY_FIRST` and `CONTEXT_ACK` split the work on statements.** Memory-first skips context statements, and rule 1a tells the model to save them instead of running data tools; `SAVE_REPAIR` catches the ones it doesn't save.
+- **`TOOL_RESULT_FIT` and the step limit.** A shorter cap with a "call again" note can use up the step limit on repeated calls (see Findings); the step limit is `RECURSION_LIMIT`, an environment variable but not a switch.
 
 The Ollama context size is set by `OLLAMA_NUM_CTX` (default 16,384) in `opscompanion/graph.py`.
 
@@ -489,7 +515,7 @@ The prompt rule reduced but didn't remove the problem, which is why the guardrai
 ```bash
 EVAL_LABEL=mine uv run python eval/run_eval_v2.py both 5      # shipped defaults, about 1.5 hours on a GPU Ollama host
 MEMORY_FIRST=0 GUARDRAIL_REPAIR=0 CONTEXT_ACK=0 CONTEXT_MGMT=0 ID_PASSTHROUGH=0 \
-  CITATION_REPAIR=0 MEMORY_RECENCY=0 SAVE_REPAIR=0 REFERENCE_QUERY=0 EVAL_LABEL=base \
+  CITATION_REPAIR=0 MEMORY_RECENCY=0 SAVE_REPAIR=0 REFERENCE_QUERY=0 CATEGORY_PASSTHROUGH=0 EVAL_LABEL=base \
   uv run python eval/run_eval_v2.py both 5                     # baseline for comparison
 EVAL_LABEL=long uv run python eval/run_eval_v2.py both 3 q38,q39   # selected questions only
 f=$(ls -t eval/results/v2_*.jsonl | grep -v deepeval | head -1)
@@ -549,12 +575,13 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 
 **Agent behaviour**
 
-- **🏷️ Guardrails repair only their contracts, once.** Broken contracts (reorder advice without `suggest_reorder`, a named ID that reached no tool, an answer citing no tool result, a claimed or requested save with no `save_memory` call) trigger one retry; if the retry still breaks it, the answer goes out, the issue is logged, and the guardrail span is marked as an error. There is at most one retry per user turn, and the agent's tool loop is capped by a recursion limit. Other issues, such as results that were fetched but not cited, are logged and shown in traces but not corrected.
+- **🏷️ Guardrails repair only their contracts, once.** Broken contracts (reorder advice without `suggest_reorder`, a named ID that reached no tool, an answer citing no tool result, a claimed or requested save with no `save_memory` call) trigger one retry; if the retry still breaks it, the answer goes out, the issue is logged, and the guardrail span is marked as an error. There is at most one retry per user turn, and the agent's tool loop is capped at 15 graph steps per turn (`RECURSION_LIMIT`); a turn that reaches it ends without an answer. Other issues, such as results that were fetched but not cited, are logged and shown in traces but not corrected.
 - **💾 Save checks go by wording.** False save claims and remember requests are recognised by their phrasing ("I'll record", "Noted.", "Remember…", "Note that…"). A claim or request worded in an unusual way can slip through; the checks were tuned against 2,140 real answers, not every possible phrasing.
 - **🪪 ID passthrough covers seller IDs only.** It recognises 32-character hex IDs and hyphenated identifiers of three or more parts, and checks the `seller_id` parameter, which is the only ID parameter the tools take.
 - **🕰️ Recency doesn't resolve every conflict.** Saved facts are ordered by time, not merged: both versions stay in memory, and the model can still cover both (one think_off run in smoke tests). Facts aren't keyed by subject, so "the newer one wins" relies on the model recognising that two memories describe the same thing.
 - **✂️ Multi-input requests can be shortcut in long histories.** Without the context window, the agent reused earlier results and skipped requested inputs (see Findings). The window removed this in evaluation, but no contract checks that every input a user asked for was fetched.
-- **🔢 A numeric category can be declined.** With memory-first on, q10's integer category ("4471") is answered with "the tool needs a category name" instead of a tool call, in both modes in the latest sweeps.
+- **🔢 Unusual values are checked only for seller IDs and categories.** `ID_PASSTHROUGH` and `CATEGORY_PASSTHROUGH` make sure a named seller ID or category reaches a tool. Other values the user names (a state, a city, a number of days) aren't checked the same way.
+- **🔁 Cut tool results can trigger repeated calls.** Results over 1,500 characters are cut with a note that suggests a narrower call, which the model can follow until the step limit (q38, 8 December). `TOOL_RESULT_FIT` is the fix being tested.
 - **🔍 Citation checks are presence-only, not semantic.** They can't detect a citation that misdescribes what a tool returned; judge faithfulness is the complement.
 - **🧠 Memory search is similarity-based by default.** It can miss a memory even when the query contains the exact ID (exact matching is available behind `HYBRID_MEMORY`), and can surface memories about other entities. Searching with "my/our …" phrases makes it robust to how a fact about the user was worded, but a question that refers to such a fact without one still depends on the whole question's similarity.
 - **📉 "Worst delays" is ambiguous.** It can mean late % or days late; `get_delivery_performance` ranks by late %.
@@ -607,10 +634,11 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
 - CI installs the package as the Quick start does (`uv pip install -e .`)
 - Judge scores for the shipped configuration (`refq`), with every low faithfulness score checked against the tool trace
+- Category passthrough (`CATEGORY_PASSTHROUGH`, on by default): q10, the last failing question, passes
 - Tokens and latency per request: every request is a Phoenix trace
 
 **Next**
-- Numeric category IDs (q10, the last failing question): resolve "4471" instead of declining it
+- Tool results that fit (`TOOL_RESULT_FIT`): measure it against a back-to-back baseline, then make it the default if it holds
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
 - Separate the evaluation dependencies from the app's (an optional `[eval]` install), so the Docker image carries only what the app needs
