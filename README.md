@@ -99,7 +99,8 @@ cd opscompanion
 
 # 1. Install
 uv venv --python 3.12
-uv pip install -e .            # the opscompanion package plus requirements.txt
+uv pip install -e .            # the app: the opscompanion package plus requirements.txt
+# uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
 
 # 2. Configure
 cp .env.example .env            # set GROQ_API_KEY
@@ -116,6 +117,7 @@ Open http://localhost:8501. Run it from the project root so the `opscompanion` a
 ### Tests
 
 ```bash
+uv pip install -e ".[test]"
 uv run pytest
 ```
 
@@ -512,7 +514,10 @@ The prompt rule reduced but didn't remove the problem, which is why the guardrai
 
 **Reproduce**
 
+The evaluation scripts need the `[eval]` install (DeepEval, LiteLLM, DuckDB, Phoenix client), which the app and its Docker image leave out.
+
 ```bash
+uv pip install -e ".[eval]"
 EVAL_LABEL=mine uv run python eval/run_eval_v2.py both 5      # shipped defaults, about 1.5 hours on a GPU Ollama host
 MEMORY_FIRST=0 GUARDRAIL_REPAIR=0 CONTEXT_ACK=0 CONTEXT_MGMT=0 ID_PASSTHROUGH=0 \
   CITATION_REPAIR=0 MEMORY_RECENCY=0 SAVE_REPAIR=0 REFERENCE_QUERY=0 CATEGORY_PASSTHROUGH=0 EVAL_LABEL=base \
@@ -636,12 +641,12 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Judge scores for the shipped configuration (`refq`), with every low faithfulness score checked against the tool trace
 - Category passthrough (`CATEGORY_PASSTHROUGH`, on by default): q10, the last failing question, passes
 - Tokens and latency per request: every request is a Phoenix trace
+- Evaluation dependencies in an optional `[eval]` install and pytest in `[test]`; the app install and Docker image carry only what the app needs (unused leftovers such as `onnxruntime` and `kubernetes` removed)
 
 **Next**
 - Tool results that fit (`TOOL_RESULT_FIT`): measure it against a back-to-back baseline, then make it the default if it holds
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
-- Separate the evaluation dependencies from the app's (an optional `[eval]` install), so the Docker image carries only what the app needs
 
 **Before multi-user use**
 - Content-safety pass and adversarial red-teaming

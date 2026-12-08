@@ -18,11 +18,17 @@ jobs:
       - name: Install
         run: |
           uv venv --python 3.12
-          uv pip install -e .
+          uv pip install -e ".[test]"
       - name: Test
         run: uv run pytest tests/ -q
         env:
           OPSCOMPANION_BACKEND: groq
           OLLAMA_REMOTE_HOST: ""
           QDRANT_HOST: localhost
+          DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
+      - name: Eval extra installs and imports
+        run: |
+          uv pip install -e ".[eval]"
+          .venv/bin/python -c "import deepeval, litellm, duckdb, phoenix.client"
+        env:
           DEEPEVAL_TELEMETRY_OPT_OUT: "YES"

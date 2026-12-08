@@ -11,6 +11,16 @@ license = { text = "MIT" }
 requires-python = ">=3.12"
 dynamic = ["dependencies"]
 
+[project.optional-dependencies]
+# eval/: judge (DeepEval; LiteLLM for the v1 judge), SQL over sweeps, Phoenix annotations
+eval = [
+    "deepeval==4.2.0",
+    "litellm==1.95.0",
+    "duckdb==2.0.1",
+    "arize-phoenix-client==3.8.0",
+]
+test = ["pytest>=8.0,<9"]
+
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
 
