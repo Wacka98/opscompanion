@@ -226,6 +226,9 @@ Overall pass@1 is **0.977** in both modes over 43 questions, measured against a 
 | `final2` | q01–q37 | 108 | 0.95 / 0.96 | 0.88 / 0.86 | 0.65 / 0.63 |
 | `final3` | q01–q37 | 108 | 0.95 / 0.92 | 0.88 / 0.85 | 0.65 / 0.63 |
 | `final3` | long threads | 60 | 0.91 / 0.93 | 0.85 / 0.90 | 0.63 / 0.64 |
+| `cand` | q01–q39 | 168 | 0.94 / 0.92 | 0.88 / 0.83 | 0.68 / 0.69 |
+| `refq` (shipped) | q01–q39, as `cand` | 168 | 0.94 / 0.91 | 0.87 / 0.88 | 0.71 / 0.71 |
+| `refq` (shipped) | all 43 | 208 | 0.94 / 0.90 | 0.87 / 0.88 | 0.74 / 0.73 |
 
 Per shape for `cand` (the shipped configuration without ID passthrough, which changes only the 20 turns where it fires):
 
@@ -242,7 +245,7 @@ Per shape for `cand` (the shipped configuration without ID passthrough, which ch
 | long_thread | think_off | 0.90 | 0.90 | 0.73 |
 | long_thread | think_on | 0.91 | 0.76 | 0.72 |
 
-The configurations since `cand` (`idpass`, `recency2`, `saverep2`, `refq`) have not been judged yet. `final3` is the restructured code with the previous defaults; all its differences from `final2` are within judge noise (about ±0.08). Against `final3`, `cand`'s faithfulness moved by no more than that on any shape, so the context window did not lead to unsupported claims. Contextual relevancy rose on long conversations and long threads (by 0.09–0.22), as statements now return a save result rather than unrequested data and stale tool results are dropped. Long-thread answer relevancy with thinking on fell from 0.90 to 0.76; the low turns were a statement acknowledgement, one judge inconsistency on a correct answer, and two answers that dropped the seller ID the user gave, which led to the ID passthrough guardrail. There were 4 judge errors in 174 turns for `cand` (see "Reading the judge scores").
+The shipped configuration, `refq`, was judged on 8 December. On the questions `cand` also had, faithfulness is unchanged within noise (0.94 / 0.91 against 0.94 / 0.92), answer relevancy with thinking on rose from 0.83 to 0.88, and contextual relevancy rose in both modes, as reference queries now return the relevant memory where search used to return nothing. Of its 14 turns with faithfulness below 0.7, each checked against the tool trace, one was a real error: in a long thread (q38 turn 9, thinking on), the answer called the product it recommended for reorder "the top-selling product", which the stock-risk result in the same turn contradicts. The other 13 were judge errors: three acknowledgements of context statements scored 0, ranks read off an ordered list counted as invented, a citation tag counted as a claim, two misread tables, a paraphrase of "saved to long-term memory", and five answers whose figures the judge called missing although they were in the tool output it was given (see "Reading the judge scores"). `idpass`, `recency2` and `saverep2` were not judged. `final3` is the restructured code with the previous defaults; all its differences from `final2` are within judge noise (about ±0.08). Against `final3`, `cand`'s faithfulness moved by no more than that on any shape, so the context window did not lead to unsupported claims. Contextual relevancy rose on long conversations and long threads (by 0.09–0.22), as statements now return a save result rather than unrequested data and stale tool results are dropped. Long-thread answer relevancy with thinking on fell from 0.90 to 0.76; the low turns were a statement acknowledgement, one judge inconsistency on a correct answer, and two answers that dropped the seller ID the user gave, which led to the ID passthrough guardrail. There were 4 judge errors in 174 turns for `cand` (see "Reading the judge scores").
 
 **What the columns mean**
 
@@ -369,7 +372,8 @@ The prompt rule reduced but didn't remove the problem, which is why the guardrai
 - The judge is strict about paraphrase: restating "no seller data" as "no delivery performance data" scored 0.
 - When a tool result exceeds the judge's budget, the judge sees at most 10 rows per result, with rows the answer cites kept first. An earlier pass with 5 rows marked correct figures from rows 6–10 as fabricated (q13 scored 0.36); everything was re-scored.
 - Judge calls can occasionally fail with malformed JSON; failures are retried once and otherwise recorded as unscored, never as 0. In `final3`, 1 of 174 turns failed this way, and in `cand` 4 of 174. All were answer relevancy on long answers (three on turn 13 of a long thread), where the verdict list ran past the judge's output budget.
-- A correct acknowledgement of a context statement can score low on answer relevancy, because the judge expects an answer to a question.
+- A correct acknowledgement of a context statement can score low on answer relevancy, because the judge expects an answer to a question. In `refq`, three such acknowledgements ("Got it—your main category is beleza_saude") also scored 0 on faithfulness: the judge read "your" as an unsupported claim about the user.
+- The judge can call figures unsupported that are in the context it was given. In `refq`, five answers lost faithfulness for review scores, delays, unit sales or seller IDs that were all in the tool output, which had not been truncated.
 - The judge is uncalibrated against human labels, and its input format alone moves scores by up to ±0.08 (see Findings). Every low score quoted above was checked against the tool trace; treat the rest as indicative.
 
 **Reproduce**
@@ -494,9 +498,9 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Switches compared with a baseline run straight before them, after results drifted within a day
 - Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
 - CI installs the package as the Quick start does (`uv pip install -e .`)
+- Judge scores for the shipped configuration (`refq`), with every low faithfulness score checked against the tool trace
 
 **Next**
-- Judge the shipped configuration
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
 - Separate the evaluation dependencies from the app's (an optional `[eval]` install), so the Docker image carries only what the app needs
