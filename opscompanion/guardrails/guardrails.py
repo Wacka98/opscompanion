@@ -176,6 +176,7 @@ _CONTRACTS = load_contracts()
 _ARG_CONTRACTS = load_argument_contracts()
 _CITATION_CONTRACTS = load_section("citation_contracts")
 _SAVE_CONTRACTS = load_section("save_contracts")
+_CATEGORY_CONTRACTS = load_section("category_contracts")
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -198,6 +199,21 @@ def _makes_claim(pattern: re.Pattern, text: str) -> bool:
         if pattern.search(sentence) and not OFFER_PATTERN.search(sentence):
             return True
     return False
+
+
+# CATEGORY_PASSTHROUGH: "category 4471", "for category cama_mesa_banho". The word after
+# "category" is the value the user named, unless it is a common word ("category is …",
+# "category as an int").
+_CAT_STOP = (r"(?:is|are|was|were|be|has|had|have|for|in|on|at|as|and|or|of|to|with|that|this|"
+             r"the|a|an|name|names|now|instead|data|level|risk|ids?)")
+CATEGORY_NAMED = re.compile(rf"\bcategor(?:y|ies)\s+[\"'“`]?(?!{_CAT_STOP}\b)([A-Za-z0-9][\w\-]*)", re.I)
+
+
+def _missing_categories(question: str, tool_refs: dict) -> list[str]:
+    """Categories named in the question that no tool call this turn used as its category."""
+    named = list(dict.fromkeys(CATEGORY_NAMED.findall(question or "")))
+    used = " ".join(str((r.get("args") or {}).get("category", "")) for r in (tool_refs or {}).values()).lower()
+    return [c for c in named if c.lower() not in used]
 
 
 def _makes_save_claim(text: str) -> bool:
@@ -282,6 +298,13 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                 if result.false_save_claims or REMEMBER_REQUEST_PATTERN.search(question or ""):
                     for sc in _SAVE_CONTRACTS:
                         result.contract_violations.append({"name": sc["name"], "repair": sc["repair"].render()})
+            if (enabled("CATEGORY_PASSTHROUGH") and "save_memory" not in called
+                    and not REMEMBER_REQUEST_PATTERN.search(question or "")):
+                missing_cats = _missing_categories(question, tool_refs)
+                if missing_cats:
+                    for cc in _CATEGORY_CONTRACTS:
+                        result.contract_violations.append({"name": cc["name"], "repair": cc["repair"].render(
+                            categories=", ".join(missing_cats))})
         except Exception as e:  # never let a broken check affect the answer
             logger.exception("[guardrails] verify_response failed: %s", e)
             span.set_attribute("evaluator.check_error", str(e))
