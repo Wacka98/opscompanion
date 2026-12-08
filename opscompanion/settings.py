@@ -20,6 +20,7 @@ SWITCHES = {
     "RECENCY_TIEBREAK": False,
     "REFERENCE_QUERY": True,
     "CATEGORY_PASSTHROUGH": True,
+    "TOOL_RESULT_FIT": False,
 }
 
 
