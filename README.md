@@ -230,7 +230,28 @@ Overall pass@1 is **0.977** in both modes over 43 questions, measured against a 
 | `refq` (shipped) | q01–q39, as `cand` | 168 | 0.94 / 0.91 | 0.87 / 0.88 | 0.71 / 0.71 |
 | `refq` (shipped) | all 43 | 208 | 0.94 / 0.90 | 0.87 / 0.88 | 0.74 / 0.73 |
 
-Per shape for `cand` (the shipped configuration without ID passthrough, which changes only the 20 turns where it fires):
+Per shape for `refq` (shipped; 208 turns):
+
+| Shape | Mode | Faithfulness | Answer relevancy | Contextual relevancy |
+|---|---|---|---|---|
+| single_tool | think_off | 0.97 | 0.96 | 0.62 |
+| single_tool | think_on | 0.97 | 0.94 | 0.63 |
+| compound_multi_tool | think_off | 0.88 | 0.96 | 0.75 |
+| compound_multi_tool | think_on | 0.86 | 0.90 | 0.75 |
+| irrelevant_memory_followup | think_off | 0.92 | 0.86 | 0.64 |
+| irrelevant_memory_followup | think_on | 0.97 | 0.87 | 0.60 |
+| long_conversation | think_off | 0.95 | 0.78 | 0.76 |
+| long_conversation | think_on | 0.90 | 0.86 | 0.81 |
+| long_thread | think_off | 0.95 | 0.85 | 0.75 |
+| long_thread | think_on | 0.86 | 0.85 | 0.76 |
+| fact_update | think_off | 0.97 | 0.86 | 0.81 |
+| fact_update | think_on | 0.87 | 0.89 | 0.78 |
+| fact_update_new_session | think_off | 0.98 | 0.86 | 1.00 |
+| fact_update_new_session | think_on | 0.83 | 0.93 | 0.94 |
+
+The thinking-on scores for long threads and both fact-update shapes each include one acknowledgement of a context statement that the judge scored 0 (see below); the shapes have 6 to 30 turns, so one such turn moves the average by 0.03 to 0.17.
+
+Per shape for `cand` (39 questions, before ID passthrough and the 7 December eval change):
 
 | Shape | Mode | Faithfulness | Answer relevancy | Contextual relevancy |
 |---|---|---|---|---|
@@ -296,7 +317,7 @@ Each candidate change sits behind a switch, so every configuration ran on the sa
 | `cand` | as `final3`, plus `CONTEXT_ACK` + `CONTEXT_MGMT` | 39 | 0.923 / **0.974** | q10 (off), long threads | on by default |
 | `idpass` | as `cand`, plus `ID_PASSTHROUGH` | 39 | **0.949** / **0.974** | q10 (off), one long thread per mode | **on by default**; shipped until 7 Dec |
 
-A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thinking off and 9/10 with thinking on, so `final3`'s 0/5 with thinking on was a run of bad luck on an unstable question, not a regression from the restructure. q10 with thinking on has flipped with almost every prompt change since (4/5, 0/5, 9/10, 5/5, 1/5, then 5/5 and 0/5), so it is treated as unstable rather than as evidence for or against a switch.
+A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thinking off and 9/10 with thinking on, so `final3`'s 0/5 with thinking on was a run of bad luck on an unstable question, not a regression from the restructure. q10 with thinking on has flipped with almost every prompt change since (4/5, 0/5, 9/10, 5/5, 1/5, then 5/5 and 0/5), so it is treated as unstable rather than as evidence for or against a switch. In the current eval it has failed every run in both modes since 7 December.
 
 **Long threads** (q38 and q39, 15 turns each: turn 1 states a fact, the 13 middle turns are ordinary questions, turn 15 needs the fact; 3 runs per mode, `OLLAMA_NUM_CTX=32768`; this experiment led to the current eval's full-history default)
 
@@ -386,14 +407,14 @@ MEMORY_FIRST=0 GUARDRAIL_REPAIR=0 CONTEXT_ACK=0 CONTEXT_MGMT=0 ID_PASSTHROUGH=0 
 EVAL_LABEL=long uv run python eval/run_eval_v2.py both 3 q38,q39   # selected questions only
 f=$(ls -t eval/results/v2_*.jsonl | grep -v deepeval | head -1)
 uv run python eval/metrics_v2.py "$f"                          # deterministic table
-uv run python eval/deepeval_score_v2.py "$f"                   # judge (run 0 of each question; about 2.5 h; --all for every run)
+uv run python eval/deepeval_score_v2.py "$f"                   # judge (run 0 of each question; about 3 h; --all for every run)
 uv run python eval/sql.py                                      # pass@1, judge scores, tokens and lineage across every sweep
 uv run python eval/sql.py "SELECT sweep, mode, avg(completed::INT) FROM runs WHERE id = 'q28' GROUP BY ALL"
 ```
 
 With Phoenix running, each question run and judge run also appears there, with its metrics attached as annotations. Use `eval/sql.py` to find which configuration or question changed, and Phoenix to see why in a single run's trace.
 
-The results in `eval/results/` contain extracts of tool output derived from the Olist dataset and are shared under its licence, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); the code is MIT. Sweeps recorded before 7 December may show `git_dirty: true` only because of untracked result files.
+The results in `eval/results/` contain extracts of tool output derived from the Olist dataset and are shared under its licence, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); the code is MIT. Sweeps recorded before the lineage fix on 7 December (up to `recency2`) may show `git_dirty: true` only because of untracked result files.
 
 ### Evaluation v1 (original tools and prompt)
 
@@ -473,7 +494,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - **🧪 Long threads are graded more loosely in the middle.** The middle turns of q38–q41 are copied from other questions, but their ground-truth checks are not, so those turns are graded on tools and rules only. The turn that tests the remembered or updated fact is checked directly from its tool arguments.
 - **📏 The separate long-thread experiment had 3 runs per mode**, not 5; treat its pass@1 as indicative. Current sweeps run every question 5 times per mode.
 - **🎲 Results can shift between sessions** with identical code and settings, even within a day (see Findings), so each switch is compared with a baseline run straight before it, and a single changed question is rechecked before being attributed to a switch.
-- **🐢 Judging is slow.** About 2.5 hours per configuration for 174 turns, so only reported configurations are judged.
+- **🐢 Judging is slow.** About 2.5 to 3 hours per configuration (174 turns for `cand`, 214 for `refq`), so only reported configurations are judged.
 - **🧪 Judge scoring needs a GPU Ollama host.** It falls back to Groq otherwise, with reduced reliability.
 
 ---
@@ -499,8 +520,10 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
 - CI installs the package as the Quick start does (`uv pip install -e .`)
 - Judge scores for the shipped configuration (`refq`), with every low faithfulness score checked against the tool trace
+- Tokens and latency per request: every request is a Phoenix trace
 
 **Next**
+- Numeric category IDs (q10, the last failing question): resolve "4471" instead of declining it
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
 - Separate the evaluation dependencies from the app's (an optional `[eval]` install), so the Docker image carries only what the app needs
@@ -508,6 +531,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 **Before multi-user use**
 - Content-safety pass and adversarial red-teaming
 - Per-session memory namespaces and data isolation; `session.id` on app traces, with user feedback as session annotations
+- Usage limits and alerts per user
 
 **Later**
 - Phoenix Datasets and Experiments: the question set as a versioned dataset, each sweep as an experiment
@@ -516,5 +540,5 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
 - Numeric grounding as a runtime check (dataset-independent)
 - Judge calibration against hand-labelled answers
-- Cost per request for the Groq backend (model pricing in Phoenix), and usage limits and alerts once there are several users
+- Cost per request for the Groq backend (model pricing in Phoenix)
 - Production checkpointer (Redis + Postgres) in place of the in-memory history
