@@ -19,7 +19,7 @@ SWITCHES = {
     "SAVE_REPAIR": True,
     "RECENCY_TIEBREAK": False,
     "REFERENCE_QUERY": True,
-    "CATEGORY_PASSTHROUGH": False,
+    "CATEGORY_PASSTHROUGH": True,
 }
 
 
