@@ -34,3 +34,4 @@ eval/*.log
 
 # build output
 *.egg-info/
+uv.lock
