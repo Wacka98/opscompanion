@@ -193,7 +193,7 @@ Two layers of scoring:
 
 A turn counts as **completed** only if it produced an answer, called every expected tool, got data back (unless an empty result was expected), contained the required facts from ground truth, and used none of the banned phrases. A question run counts as completed only if every turn did.
 
-**In Phoenix**, each question run is its own trace, rooted at an `eval.question` span with one `eval.turn` span per turn and the agent's LLM and tool calls nested underneath. Each code metric and judge score is attached to its turn span as an annotation, and each trace carries a `task_completed` pass/fail annotation. Span status is ERROR only when a run hit an exception or timeout; a wrong answer is recorded through `task_completed` and the `eval.completed` attribute, so the error rate isn't mixed with answer quality. Filter by `eval.sweep` to compare configurations.
+**In Phoenix**, each question run is its own trace, rooted at an `eval.question` span with one `eval.turn` span per turn and the agent's LLM and tool calls nested underneath. Each code metric and judge score is attached to its turn span as an annotation, and each trace carries a `task_completed` pass/fail annotation. Span status is ERROR only when a run hit an exception or timeout; a wrong answer is recorded through `task_completed` and the `eval.completed` attribute, so the error rate isn't mixed with answer quality. Within a run, a guardrail check (`verify_response`) is marked ERROR only if a problem remains after the agent's one repair retry; a problem the retry fixed is listed in the check's `evaluator.repaired` attribute, and a check that triggered a retry carries `evaluator.repair_requested`. Filter by `eval.sweep` to compare configurations.
 
 **Results: shipped configuration** (sweep `refq`: memory-first, guardrail repair, context statements, the context window, ID passthrough, citation repair, memory recency, save repair and reference queries all on)
 
@@ -437,7 +437,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 
 **Agent behaviour**
 
-- **🏷️ Guardrails repair only their contracts, once.** Broken contracts (reorder advice without `suggest_reorder`, a named ID that reached no tool, an answer citing no tool result, a claimed or requested save with no `save_memory` call) trigger one retry; if the retry still breaks it, the answer goes out and the issue is logged. Other issues, such as results that were fetched but not cited, are logged and shown in traces but not corrected.
+- **🏷️ Guardrails repair only their contracts, once.** Broken contracts (reorder advice without `suggest_reorder`, a named ID that reached no tool, an answer citing no tool result, a claimed or requested save with no `save_memory` call) trigger one retry; if the retry still breaks it, the answer goes out, the issue is logged, and the guardrail span is marked as an error. There is at most one retry per user turn, and the agent's tool loop is capped by a recursion limit. Other issues, such as results that were fetched but not cited, are logged and shown in traces but not corrected.
 - **💾 Save checks go by wording.** False save claims and remember requests are recognised by their phrasing ("I'll record", "Noted.", "Remember…", "Note that…"). A claim or request worded in an unusual way can slip through; the checks were tuned against 2,140 real answers, not every possible phrasing.
 - **🪪 ID passthrough covers seller IDs only.** It recognises 32-character hex IDs and hyphenated identifiers of three or more parts, and checks the `seller_id` parameter, which is the only ID parameter the tools take.
 - **🕰️ Recency doesn't resolve every conflict.** Saved facts are ordered by time, not merged: both versions stay in memory, and the model can still cover both (one think_off run in smoke tests). Facts aren't keyed by subject, so "the newer one wins" relies on the model recognising that two memories describe the same thing.
@@ -492,9 +492,10 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - False and missing saves repaired (`SAVE_REPAIR`, on by default)
 - Memory search with "my/our …" phrases (`REFERENCE_QUERY`, on by default)
 - Switches compared with a baseline run straight before them, after results drifted within a day
+- Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
+- CI installs the package as the Quick start does (`uv pip install -e .`)
 
 **Next**
-- Mark a guardrail span as an error only if the problem remains after the repair retry
 - Judge the shipped configuration
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
