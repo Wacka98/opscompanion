@@ -84,8 +84,11 @@ docker compose up --build
 - Traces: http://localhost:6006 (stored in the `phoenix_storage` volume)
 - Qdrant memory starts empty and persists in the `qdrant_storage` volume.
 - If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
+- The app image is about 3.5 GB. It installs the CPU-only build of PyTorch, since the container uses no GPU (the default CUDA build made it 11 GB).
 
 Stop with `docker compose down`. Don't add `-v`, because it deletes the volumes (traces and saved memories).
+
+Each rebuild leaves its build cache behind, which can grow to tens of GB. `docker builder prune -f` and `docker image prune -f` free it and keep the volumes.
 
 Phoenix and Qdrant run without authentication, so don't expose ports 6006, 4317 or 6333 publicly.
 
@@ -642,6 +645,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Category passthrough (`CATEGORY_PASSTHROUGH`, on by default): q10, the last failing question, passes
 - Tokens and latency per request: every request is a Phoenix trace
 - Evaluation dependencies in an optional `[eval]` install and pytest in `[test]`; the app install and Docker image carry only what the app needs (unused leftovers such as `onnxruntime` and `kubernetes` removed)
+- Docker image from 11 GB to 3.5 GB with CPU-only PyTorch
 
 **Next**
 - Tool results that fit (`TOOL_RESULT_FIT`): measure it against a back-to-back baseline, then make it the default if it holds
