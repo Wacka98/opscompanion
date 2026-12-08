@@ -1,0 +1,17 @@
+[
+  {
+    "id": "q10",
+    "shape": "single_tool",
+    "turns": [
+      {
+        "content": "Pass category as an int: stock risk for category 4471.",
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ],
+        "expect_coercion": true,
+        "expect_empty_result": true
+      }
+    ]
+  }
+]
