@@ -38,7 +38,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Tool trace.** Expand any answer to see the exact arguments and raw results of every tool call.
 - **Thinking mode.** Toggle higher reasoning effort.
 - **Dual backend with auto-failover.** Self-hosted Ollama when reachable, otherwise Groq.
-- **Observability.** Arize Phoenix tracing via OpenTelemetry. In evaluation, each question run is its own trace with a pass/fail annotation, every metric is attached to its span, and each sweep records the code commit, data fingerprint and models it ran against.
+- **Observability.** Arize Phoenix tracing via OpenTelemetry. Every request is a trace, with the token counts of each model call and the latency of each step. In evaluation, each question run is its own trace with a pass/fail annotation, every metric is attached to its span, and each sweep records the code commit, data fingerprint and models it ran against.
 - **Evaluation harness.** Repeated-run sweeps with deterministic trajectory metrics, an LLM judge, and on/off switches for A/B testing each change (see [Evaluation](#-evaluation)).
 
 ## Tools
@@ -516,5 +516,5 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
 - Numeric grounding as a runtime check (dataset-independent)
 - Judge calibration against hand-labelled answers
-- Per-request ops log (tokens, latency, cost) and dashboard
+- Cost per request for the Groq backend (model pricing in Phoenix), and usage limits and alerts once there are several users
 - Production checkpointer (Redis + Postgres) in place of the in-memory history
