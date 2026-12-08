@@ -108,6 +108,7 @@ class AgentState(TypedDict):
     thinking: bool
     tool_refs: dict
     reorder_retry_done: bool
+    repair_requested: list
 
 
 _llm_executor = ThreadPoolExecutor(max_workers=4)
@@ -259,6 +260,7 @@ def agent_node(state: AgentState):
     is_new_turn = isinstance(last_message, HumanMessage)
     tool_refs = {} if is_new_turn else state.get("tool_refs", {})
     repair_done = False if is_new_turn else state.get("reorder_retry_done", False)
+    repaired_from = [] if is_new_turn else list(state.get("repair_requested") or [])
 
     # Memory-first: on an in-scope new question, the graph calls search_memory
     # itself before the model runs, so the model can't skip it (MEMORY_FIRST=1).
@@ -311,22 +313,27 @@ def agent_node(state: AgentState):
         _rate_limiter.record_usage(response)
 
     if not getattr(response, "tool_calls", None):
-        result = verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]))
+        result = verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
+                                 repair_available=GUARDRAIL_REPAIR and not repair_done,
+                                 repaired_from=repaired_from)
         log_verification(result)
 
         # Guardrail repair: if a tool contract was broken, ask the model once more
         # with the contract's repair note (GUARDRAIL_REPAIR=1). The first answer is
         # discarded and the note is never saved to the conversation.
         if GUARDRAIL_REPAIR and result.contract_violations and not repair_done:
+            repaired_from = [v["name"] for v in result.contract_violations]
             note = "[automatic check] " + " ".join(v["repair"] for v in result.contract_violations)
             response = _invoke_with_hard_timeout(llm, messages + [response, HumanMessage(content=note)])
             repair_done = True
             if BACKEND == "groq":
                 _rate_limiter.record_usage(response)
             if not getattr(response, "tool_calls", None):
-                log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"])))
+                log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
+                                                 repaired_from=repaired_from))
 
-    return {"messages": [response], "tool_refs": tool_refs, "reorder_retry_done": repair_done}
+    return {"messages": [response], "tool_refs": tool_refs, "reorder_retry_done": repair_done,
+            "repair_requested": repaired_from}
 
 
 # ── Node 2: tools — executes whatever tool the agent called ──

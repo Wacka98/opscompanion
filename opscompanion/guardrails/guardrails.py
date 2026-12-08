@@ -236,7 +236,8 @@ class VerificationResult:
         return bool(self.is_serious or self.orphaned_results)
 
 
-def verify_response(final_answer: str, tool_refs: dict, question: str = "") -> VerificationResult:
+def verify_response(final_answer: str, tool_refs: dict, question: str = "",
+                    repair_available: bool = False, repaired_from: list | None = None) -> VerificationResult:
     """Deterministic check — no LLM involved. Never raises; a broken
     check should never block an answer (Option B)."""
     with tracer.start_as_current_span(
@@ -291,7 +292,15 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "") -> V
         span.set_attribute("evaluator.false_save_claims", result.false_save_claims)
         span.set_attribute("evaluator.contract_violations",
                            [v["name"] for v in result.contract_violations])
-        if result.is_serious:
+        # A broken contract that the caller will repair is not an error yet: that answer is
+        # discarded. After a repair, list which earlier violations are gone, and mark ERROR
+        # only if a serious issue remains.
+        names = [v["name"] for v in result.contract_violations]
+        will_repair = repair_available and bool(names)
+        span.set_attribute("evaluator.repair_requested", will_repair)
+        if repaired_from:
+            span.set_attribute("evaluator.repaired", [n for n in repaired_from if n not in names])
+        if result.is_serious and not will_repair:
             span.set_status(trace.Status(trace.StatusCode.ERROR, "guardrail issues found"))
 
         return result
