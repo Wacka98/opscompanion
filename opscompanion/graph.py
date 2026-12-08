@@ -160,7 +160,13 @@ def build_llm(thinking: bool = False):
     return llm.bind_tools(TOOLS)
 
 
-def _truncate_tool_content(content: str, max_chars: int = MAX_TOOL_RESULT_CHARS) -> str:
+TOOL_RESULT_FIT_CHARS = 2500   # TOOL_RESULT_FIT: a top-10 result (about 1,750-2,000 chars) fits whole
+
+
+def _truncate_tool_content(content: str, max_chars: int | None = None) -> str:
+    fit = enabled("TOOL_RESULT_FIT")
+    if max_chars is None:
+        max_chars = TOOL_RESULT_FIT_CHARS if fit else MAX_TOOL_RESULT_CHARS
     if len(content) <= max_chars:
         return content
 
@@ -173,6 +179,13 @@ def _truncate_tool_content(content: str, max_chars: int = MAX_TOOL_RESULT_CHARS)
         if not truncated.rstrip().endswith("]"):
             truncated = truncated.rstrip() + "]"
 
+    if fit:
+        # The model reads this note as an instruction; don't invite another call.
+        return (
+            f"{truncated}\n"
+            f"[... truncated for context budget: the first {len(truncated)} of {len(content)} "
+            f"characters are shown. Use the rows shown; don't call the tool again just to see more.]"
+        )
     return (
         f"{truncated}\n"
         f"[... truncated for context budget — {len(content)} chars total, "
