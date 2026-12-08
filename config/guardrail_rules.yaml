@@ -38,3 +38,12 @@ save_contracts:
       something or your answer says it was saved, recorded or noted. If the user
       stated a fact, preference or decision to keep, call save_memory with it now,
       then answer. If nothing needs saving, remove any claim that it was saved.
+
+# CATEGORY_PASSTHROUGH: the user named a category, but no tool call used it.
+category_contracts:
+  - name: category_passthrough
+    repair: >-
+      The user named the category {{ categories }}, but no tool call used it. Call the
+      tool the question asks for with category set to exactly that value, even if it
+      looks unusual (for example a number). The tool reports when a category does not
+      exist and suggests close names; tell the user what it returned.
