@@ -32,6 +32,18 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  redis:
+    image: redis:8.10.3
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
   phoenix:
     image: arizephoenix/phoenix:version-20.3.0
     ports:
@@ -58,6 +70,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -66,6 +80,7 @@ services:
       QDRANT_PORT: 6333
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:4317
       DATABASE_URL: postgresql://opscompanion:${POSTGRES_PASSWORD}@postgres:5432/opscompanion
+      REDIS_URL: redis://redis:6379/0
     volumes:
       - ./data:/app/data:ro
       - hf_cache:/root/.cache/huggingface

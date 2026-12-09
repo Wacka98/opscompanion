@@ -2,7 +2,7 @@ import streamlit as st
 
 from opscompanion import threads
 from opscompanion.memory_store import use_tenant
-from ui.jobs import start_job
+from ui.jobs import admit, start_job
 from ui.threads import store
 
 ss = st.session_state
@@ -29,6 +29,9 @@ def confirm_edit(i: int):
     if not new:
         return
     use_tenant(ss.get("tenant_id"))  # callbacks run before the page body sets it
+    ss.editing = None
+    if not admit(new):  # over a usage limit: the conversation is left as it was
+        return
     fork = next((t["checkpoint_id"] for t in reversed(ss.turns[:i]) if t.get("checkpoint_id")),
                 None)
     if ss.get("thread_id"):
@@ -37,5 +40,4 @@ def confirm_edit(i: int):
         except threads.ThreadNotFound:  # deleted or changed in another tab
             ss.thread_id = None
     ss.turns = ss.turns[:i] if ss.get("thread_id") else []
-    ss.editing = None
-    start_job(new, ss.get("thinking", False))
+    start_job(new, ss.get("thinking", False), admitted=True)
