@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers.context import register_configure_hook
 
@@ -40,12 +42,14 @@ _client = None
 
 
 def connect() -> redis.Redis:
-    """The Redis client (one per process). Tests replace this seam."""
+    """The Redis client (one per process). Tests replace this seam. No retries: if
+    Redis is down, a question is refused (or a sign-in allowed) at once, not after
+    seconds of backoff."""
     global _client
     if _client is None:
         _client = redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"),
                                        socket_connect_timeout=2, socket_timeout=2,
-                                       decode_responses=True)
+                                       retry=Retry(NoBackoff(), 0), decode_responses=True)
     return _client
 
 

@@ -8,16 +8,21 @@ import importlib
 import os
 import sys
 import threading
+import time
 import types
 import uuid
 from typing import TypedDict
 
 import pytest
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from opscompanion import limits
+
+APP_CONNECT = limits.connect  # the app's own client factory, before any test replaces it
 
 URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 TENANT_A, TENANT_B = str(uuid.uuid4()), str(uuid.uuid4())
@@ -60,7 +65,8 @@ def isolated(monkeypatch):
 @pytest.fixture
 def redis_down(monkeypatch):
     """A client pointed at a port where nothing listens."""
-    dead = redis.Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.5, decode_responses=True)
+    dead = redis.Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.5, decode_responses=True,
+                       retry=Retry(NoBackoff(), 0))
     monkeypatch.setattr(limits, "connect", lambda: dead)
 
 
@@ -115,6 +121,18 @@ def test_accounts_have_separate_budgets():
     assert limits.admit_question(TENANT_B, now=NOON).allowed  # A's limit doesn't touch B
     limits.add_tokens(TENANT_A, 50_000, now=NOON)
     assert limits.usage(TENANT_B, now=NOON)["tokens_day"] == 0
+
+
+def test_the_apps_client_gives_up_at_once_when_redis_is_down(monkeypatch):
+    """No retries with backoff: a refused question or an allowed sign-in must not hang."""
+    monkeypatch.setattr(limits, "_client", None)
+    monkeypatch.setattr(limits, "connect", APP_CONNECT)
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
+    start = time.monotonic()
+    assert not limits.admit_question(TENANT_A).allowed
+    assert limits.login_wait("203.0.113.9", "alice") == 0
+    assert time.monotonic() - start < 1.0
+    monkeypatch.setattr(limits, "_client", None)  # don't leave the dead client for later tests
 
 
 def test_questions_fail_closed_without_redis(redis_down):
@@ -290,7 +308,8 @@ def test_sign_in_form_waits_after_too_many_failures(monkeypatch):
         from ui.login import render_login
         render_login()
 
-    at = AppTest.from_function(page).run()
+    # Generous timeout: the first runs import the UI and can take a few seconds on a slow machine.
+    at = AppTest.from_function(page, default_timeout=30).run()
     for _ in range(3):
         at.text_input[0].input("mallory")
         at.text_input[1].input("wrong-password")

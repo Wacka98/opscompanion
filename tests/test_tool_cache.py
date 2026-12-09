@@ -9,6 +9,8 @@ import uuid
 
 import pytest
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from opentelemetry.sdk.trace import TracerProvider
@@ -143,7 +145,8 @@ def test_a_rebuilt_database_starts_afresh():
 
 
 def test_runs_the_tool_without_redis(monkeypatch):
-    dead = redis.Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.5, decode_responses=True)
+    dead = redis.Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.5, decode_responses=True,
+                       retry=Retry(NoBackoff(), 0))
     monkeypatch.setattr(limits, "connect", lambda: dead)
     run = Counter()
     assert tool_cache.call("check_stock_risk", ARGS, run) == run.output
