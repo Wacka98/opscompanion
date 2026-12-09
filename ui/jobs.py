@@ -7,7 +7,7 @@ import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 from agent import RECURSION_LIMIT
-from opscompanion import threads
+from opscompanion import limits, threads
 from opscompanion.db import _default_engine, use_engine
 from opscompanion.memory_store import use_tenant
 from opscompanion.observability import trace_ids
@@ -53,9 +53,11 @@ def phase_label(msgs: list) -> str:
 def _worker(q: queue.Queue, cancel: threading.Event, graph, state_input: dict, config: dict,
             n_in: int):
     """Runs one turn with the account (tenant GUID) and the conversation (thread id) on
-    its trace spans, as Phoenix's user.id and session.id."""
+    its trace spans, as Phoenix's user.id and session.id, and counts its model tokens
+    against the account's usage limits."""
     ids = config.get("configurable", {})
-    with trace_ids(user_id=ids.get("tenant_id"), session_id=ids.get("thread_id")):
+    with trace_ids(user_id=ids.get("tenant_id"), session_id=ids.get("thread_id")), \
+            limits.count_tokens(ids.get("tenant_id")):
         _run(q, cancel, graph, state_input, config, n_in)
 
 
@@ -87,8 +89,22 @@ def _run(q: queue.Queue, cancel: threading.Event, graph, state_input: dict, conf
 
 
 # ---------- job lifecycle ----------
-def start_job(prompt: str, thinking: bool):
+def admit(prompt: str) -> bool:
+    """Check and count the question against the account's usage limits (Redis).
+    Refused: the question and the reason are shown in the chat, not stored, and
+    nothing is sent to the model."""
+    decision = limits.admit_question(ss.get("tenant_id"))
+    if not decision.allowed:
+        ss.turns.append({"role": "user", "content": prompt})
+        ss.turns.append({"role": "assistant", "content": "", "steps": [], "elapsed": 0.0,
+                         "error": decision.message, "thinking": ss.get("thinking", False)})
+    return decision.allowed
+
+
+def start_job(prompt: str, thinking: bool, admitted: bool = False):
     if ss.get("job"):
+        return
+    if not admitted and not admit(prompt):
         return
     use_engine(ss.get("engine", _default_engine))  # callbacks run before the page body
     use_tenant(ss.get("tenant_id"))

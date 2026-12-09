@@ -2,7 +2,7 @@ import time
 
 import streamlit as st
 
-from opscompanion import accounts
+from opscompanion import accounts, limits
 from ui.styles import logo
 
 ss = st.session_state
@@ -52,21 +52,30 @@ def render_login() -> None:
         password = st.text_input("Password", type="password", autocomplete="current-password")
         submitted = st.form_submit_button("Sign in", width="stretch", type="primary")
     if submitted:
-        try:
-            _schema_ready()
-            result = accounts.sign_in(user_id, password)
-        except Exception:
-            mid.error("Sign-in is unavailable: the account database can't be reached.")
-            return
-        if result.account:
-            ss.pop("login_retry_at", None)
-            ss.user_id, ss.tenant_id = result.account.user_id, result.account.tenant_id
-            st.rerun()
-        if result.retry_after:
-            ss.login_retry_at = time.time() + result.retry_after
+        ip = st.context.ip_address  # None for localhost
+        # Redis rate limit per client IP and per typed user ID, before the password
+        # is even checked; the Postgres lockout below applies as well.
+        wait = limits.login_wait(ip, user_id)
+        if wait:
+            ss.login_retry_at = time.time() + wait
         else:
-            ss.pop("login_retry_at", None)
-            mid.error(FAILED)
+            try:
+                _schema_ready()
+                result = accounts.sign_in(user_id, password)
+            except Exception:
+                mid.error("Sign-in is unavailable: the account database can't be reached.")
+                return
+            if result.account:
+                limits.login_succeeded(user_id)
+                ss.pop("login_retry_at", None)
+                ss.user_id, ss.tenant_id = result.account.user_id, result.account.tenant_id
+                st.rerun()
+            wait = max(result.retry_after or 0, limits.login_failed(ip, user_id))
+            if wait:
+                ss.login_retry_at = time.time() + wait
+            else:
+                ss.pop("login_retry_at", None)
+                mid.error(FAILED)
     if ss.get("login_retry_at"):
         with mid:
             _lockout_countdown()
