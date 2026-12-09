@@ -276,7 +276,7 @@ Two layers of scoring:
 
 A turn counts as **completed** only if it produced an answer, called every expected tool, got data back (unless an empty result was expected), contained the required facts from ground truth, and used none of the banned phrases. A question run counts as completed only if every turn did.
 
-**In Phoenix**, each question run is its own trace, rooted at an `eval.question` span with one `eval.turn` span per turn and the agent's LLM and tool calls nested underneath. Each code metric and judge score is attached to its turn span as an annotation, and each trace carries a `task_completed` pass/fail annotation. Span status is ERROR only when a run hit an exception or timeout; a wrong answer is recorded through `task_completed` and the `eval.completed` attribute, so the error rate isn't mixed with answer quality. Within a run, a guardrail check (`verify_response`) is marked ERROR only if a problem remains after the agent's one repair retry; a problem the retry fixed is listed in the check's `evaluator.repaired` attribute, and a check that triggered a retry carries `evaluator.repair_requested`. Filter by `eval.sweep` to compare configurations.
+**In Phoenix**, each question run is its own trace, rooted at an `eval.question` span with one `eval.turn` span per turn and the agent's LLM and tool calls nested underneath. Each code metric and judge score is attached to its turn span as an annotation, and each trace carries a `task_completed` pass/fail annotation. Span status is ERROR only when a run hit an exception or timeout; a wrong answer is recorded through `task_completed` and the `eval.completed` attribute, so the error rate isn't mixed with answer quality. Within a run, a guardrail check (`verify_response`) is marked ERROR only if a problem remains after the agent's one repair retry; a problem the retry fixed is listed in the check's `evaluator.repaired` attribute, and a check that triggered a retry carries `evaluator.repair_requested`. Filter by `eval.sweep` to compare configurations. Finished sweeps can also be published as Phoenix Experiments with `eval/phoenix_experiments.py`: the 43 questions form a versioned dataset (`opscompanion-questions-v2`), each sweep and mode is one experiment, and each question run is linked to its trace and scored for completion, adherence, tool precision and recall, and (where the sweep was judged) the judge scores. Phoenix's experiment view then compares two sweeps question by question. The script reads the stored results only, so it needs no GPU, and skips experiments already published.
 
 **Results: shipped configuration** (sweep `fit`: memory-first, guardrail repair, context statements, the context window, ID passthrough, citation repair, memory recency, save repair, reference queries, category passthrough and tool results that fit all on)
 
@@ -531,6 +531,7 @@ uv run python eval/metrics_v2.py "$f"                          # deterministic t
 uv run python eval/deepeval_score_v2.py "$f"                   # judge (run 0 of each question; about 3 h; --all for every run)
 uv run python eval/sql.py                                      # pass@1, judge scores, tokens and lineage across every sweep
 uv run python eval/sql.py "SELECT sweep, mode, avg(completed::INT) FROM runs WHERE id = 'q28' GROUP BY ALL"
+uv run python eval/phoenix_experiments.py refq fit            # sweeps as Phoenix experiments (Phoenix running; --dry-run to preview)
 ```
 
 With Phoenix running, each question run and judge run also appears there, with its metrics attached as annotations. Use `eval/sql.py` to find which configuration or question changed, and Phoenix to see why in a single run's trace.
@@ -647,6 +648,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Tokens and latency per request: every request is a Phoenix trace
 - Evaluation dependencies in an optional `[eval]` install and pytest in `[test]`; the app install and Docker image carry only what the app needs (unused leftovers such as `onnxruntime` and `kubernetes` removed)
 - Docker image from 11 GB to 3.5 GB with CPU-only PyTorch
+- Phoenix Datasets and Experiments: the question set as a versioned dataset, each sweep as an experiment, built from stored results
 
 **Next**
 - Judge the shipped configuration (`fit`)
@@ -659,7 +661,6 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Usage limits and alerts per user
 
 **Later**
-- Phoenix Datasets and Experiments: the question set as a versioned dataset, each sweep as an experiment
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
