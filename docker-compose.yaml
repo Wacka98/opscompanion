@@ -14,6 +14,24 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  postgres:
+    image: postgres:17.7
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: opscompanion
+      POSTGRES_DB: opscompanion
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_storage:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opscompanion -d opscompanion"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
   phoenix:
     image: arizephoenix/phoenix:version-20.3.0
     ports:
@@ -38,6 +56,8 @@ services:
         condition: service_healthy
       phoenix:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -45,6 +65,7 @@ services:
       QDRANT_HOST: qdrant
       QDRANT_PORT: 6333
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:4317
+      DATABASE_URL: postgresql://opscompanion:${POSTGRES_PASSWORD}@postgres:5432/opscompanion
     volumes:
       - ./data:/app/data:ro
       - hf_cache:/root/.cache/huggingface
@@ -53,4 +74,5 @@ services:
 volumes:
   qdrant_storage:
   phoenix_storage:
+  postgres_storage:
   hf_cache:
