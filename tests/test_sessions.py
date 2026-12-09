@@ -4,6 +4,7 @@ Real Redis (REDIS_URL), own key prefix per test; accounts are a stand-in dict
 (accounts.active_account has its own test in test_accounts.py). Skipped without
 Redis, unless REQUIRE_REDIS=1 (CI).
 """
+import asyncio
 import os
 import time
 import uuid
@@ -13,8 +14,7 @@ import pytest
 import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
-from starlette.applications import Starlette
-from starlette.testclient import TestClient
+from starlette.requests import Request
 
 from opscompanion import accounts, limits, sessions
 
@@ -150,7 +150,21 @@ def test_fail_closed_without_redis(monkeypatch):
 # ---------- the cookie routes ----------
 @pytest.fixture
 def client():
-    return TestClient(Starlette(routes=sessions.routes()))
+    """Calls each route's handler directly with a real Starlette request (no HTTP
+    client or extra test dependency); returns the handler's Response."""
+
+    class Client:
+        def get(self, url, headers=None):
+            path, _, query = url.partition("?")
+            (route,) = [r for r in sessions.routes() if r.path == path]
+            assert route.methods >= {"GET"}
+            scope = {"type": "http", "method": "GET", "scheme": "http", "path": path,
+                     "query_string": query.encode(), "server": ("localhost", 8501),
+                     "headers": [(k.lower().encode(), v.encode())
+                                 for k, v in (headers or {}).items()]}
+            return asyncio.run(route.endpoint(Request(scope)))
+
+    return Client()
 
 
 def test_route_swaps_the_code_for_an_httponly_cookie(client):
