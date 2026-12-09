@@ -1,0 +1,128 @@
+# ui/threads.py
+# Conversations in the UI: the sidebar list, opening, renaming and deleting, and the
+# automatic summary into long-term memory when the user leaves a conversation.
+import streamlit as st
+from langchain_core.messages import AIMessage
+
+import opscompanion.graph as graph
+from opscompanion import threads
+from opscompanion.memory_store import use_tenant
+from ui import login
+from ui.helpers import clean_content, extract_steps
+
+ss = st.session_state
+GONE = "That conversation no longer exists."
+
+
+@st.cache_resource(show_spinner=False)
+def store() -> threads.ThreadStore:
+    """One checkpointer (connection pool) and one checkpointed graph per process."""
+    threads.ensure_schema()
+    return threads.ThreadStore(graph.build_graph(checkpointer=threads.make_checkpointer()))
+
+
+def _scope():
+    use_tenant(ss.get("tenant_id"))  # callbacks run before the page body sets it
+
+
+def _clear_chat():
+    ss.thread_id = None
+    ss.turns, ss.editing = [], None
+    ss.pop("mem_sugg", None)  # memory chips are cached per conversation length
+
+
+def leave_current():
+    """Summarize what's new in the conversation being left, without waiting for it."""
+    if ss.get("thread_id"):
+        threads.summarize_in_background(store(), ss.thread_id, graph.close_session)
+
+
+def ui_turns(thread_id: str) -> list[dict]:
+    """A stored conversation as the chat view draws it (user/assistant pairs)."""
+    out = []
+    for rec, msgs in store().turns(thread_id):
+        final = next((clean_content(str(m.content)) for m in reversed(msgs)
+                      if isinstance(m, AIMessage) and m.content), "")
+        out.append({"role": "user", "content": str(msgs[0].content) if msgs else ""})
+        out.append({"role": "assistant", "content": final, "steps": extract_steps(msgs[1:]),
+                    "elapsed": rec.get("elapsed", 0.0), "error": None,
+                    "thinking": rec.get("thinking", False), "checkpoint_id": rec["checkpoint_id"]})
+    return out
+
+
+# ---------- sidebar callbacks ----------
+def sign_out():
+    """Sign-out button callback: summarize the open conversation, then forget the session."""
+    _scope()
+    leave_current()
+    login.sign_out()
+
+
+def new_chat():
+    _scope()
+    leave_current()
+    _clear_chat()
+
+
+def open_thread(thread_id: str):
+    _scope()
+    if thread_id == ss.get("thread_id"):
+        return
+    try:
+        turns = ui_turns(thread_id)  # owner check
+    except threads.ThreadNotFound:
+        ss.thread_notice = GONE
+        return
+    leave_current()
+    _clear_chat()
+    ss.thread_id, ss.turns = thread_id, turns
+
+
+def rename_thread(thread_id: str):
+    _scope()
+    try:
+        store().rename(thread_id, ss.get(f"title_{thread_id}", ""))
+    except ValueError:
+        ss.thread_notice = "A title can't be empty."
+    except threads.ThreadNotFound:
+        ss.thread_notice = GONE
+
+
+def delete_thread(thread_id: str):
+    _scope()
+    try:
+        store().delete(thread_id)  # checkpoints and row; no summary for a deleted conversation
+    except threads.ThreadNotFound:
+        pass
+    if thread_id == ss.get("thread_id"):
+        _clear_chat()
+
+
+# ---------- sidebar ----------
+def render_thread_list(busy: bool):
+    try:
+        items = store().list_threads()
+    except Exception:
+        st.caption("Conversations are unavailable: the database can't be reached.")
+        return
+    notice = ss.pop("thread_notice", None)
+    if notice:
+        st.caption(notice)
+    st.markdown("<div class='sugg-label'>Conversations</div>", unsafe_allow_html=True)
+    if not items:
+        st.caption("Your conversations will appear here.")
+        return
+    for t in items:
+        current = t.thread_id == ss.get("thread_id")
+        name, menu = st.columns([6, 1], vertical_alignment="center", gap="small")
+        name.button(t.title, key=f"open_{t.thread_id}", width="stretch", disabled=busy,
+                    type="secondary" if current else "tertiary", help=t.title,
+                    on_click=open_thread, args=(t.thread_id,))
+        with menu.popover("", icon=":material/more_vert:", type="tertiary", disabled=busy,
+                          help="Rename or delete"):
+            st.text_input("Title", value=t.title, key=f"title_{t.thread_id}",
+                          max_chars=threads.MAX_TITLE_CHARS)
+            st.button("Rename", key=f"rename_{t.thread_id}", width="stretch",
+                      on_click=rename_thread, args=(t.thread_id,))
+            st.button("Delete conversation", key=f"delete_{t.thread_id}", width="stretch",
+                      type="primary", on_click=delete_thread, args=(t.thread_id,))

@@ -6,11 +6,13 @@ import time
 import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
-from agent import GRAPH, RECURSION_LIMIT
+from agent import RECURSION_LIMIT
+from opscompanion import threads
 from opscompanion.db import _default_engine, use_engine
 from opscompanion.memory_store import use_tenant
-from ui.config import MAX_HISTORY, UI_TIMEOUT, TOOL_LABELS, TIPS
+from ui.config import UI_TIMEOUT, TOOL_LABELS, TIPS
 from ui.helpers import clean_content, extract_steps, short_args
+from ui.threads import store
 
 ss = st.session_state
 
@@ -47,24 +49,29 @@ def phase_label(msgs: list) -> str:
 
 
 # ---------- worker thread ----------
-def _worker(q: queue.Queue, cancel: threading.Event, state_input: dict, n_in: int):
-    """Runs the graph off the main thread. Checks the cancel flag between graph steps."""
+def _worker(q: queue.Queue, cancel: threading.Event, graph, state_input: dict, config: dict,
+            n_in: int):
+    """Runs the graph off the main thread. Checks the cancel flag between graph steps.
+    Reports the checkpoint the run ended at, so only a completed turn moves the head."""
     try:
-        seen = n_in
-        stream = GRAPH.stream(state_input,
-                              config={"recursion_limit": RECURSION_LIMIT},
-                              stream_mode="values")
+        seen, end = n_in, None
+        stream = graph.stream(state_input, config=config, stream_mode=["values", "checkpoints"])
         try:
-            for state in stream:
+            for mode, ev in stream:
                 if cancel.is_set():
                     break
-                msgs = state["messages"]
+                if mode == "checkpoints":
+                    if not ev["next"]:  # the run reached the end of the graph
+                        end = (ev["config"]["configurable"]["checkpoint_id"],
+                               len(ev["values"].get("messages", [])))
+                    continue
+                msgs = ev["messages"]
                 for m in msgs[seen:]:
                     q.put(("msg", m))
                 seen = max(seen, len(msgs))
         finally:
             getattr(stream, "close", lambda: None)()
-        q.put(("done", None))
+        q.put(("done", None if cancel.is_set() else end))
     except Exception as e:
         q.put(("error", e))
 
@@ -75,16 +82,28 @@ def start_job(prompt: str, thinking: bool):
         return
     use_engine(ss.get("engine", _default_engine))  # callbacks run before the page body
     use_tenant(ss.get("tenant_id"))
-    input_messages = ss.history + [HumanMessage(content=prompt)]
+    convs = store()
+    if ss.get("thread_id"):
+        try:
+            config, parent, n_prev = convs.run_config(ss.thread_id)  # owner check
+        except threads.ThreadNotFound:  # deleted in another tab: start afresh
+            ss.thread_id, ss.turns = None, []
+    if not ss.get("thread_id"):
+        ss.thread_id = convs.create(prompt).thread_id
+        config, parent, n_prev = convs.run_config(ss.thread_id)
+    config["recursion_limit"] = RECURSION_LIMIT
+    # Only the new question: the checkpointer holds the rest of the conversation,
+    # tool calls and results included (the same history the eval passes).
+    state_input = {"messages": [HumanMessage(content=prompt)], "thinking": thinking}
     q, cancel = queue.Queue(), threading.Event()
     now = time.time()
     ss.job = {"prompt": prompt, "thinking": thinking, "q": q, "cancel": cancel,
-              "msgs": [], "state": "running", "error": None, "start": now, "last_event": now}
+              "msgs": [], "state": "running", "error": None, "start": now, "last_event": now,
+              "thread_id": ss.thread_id, "parent": parent, "end": None}
     ctx = contextvars.copy_context()  # carries the active database and tenant into the thread
     threading.Thread(
         target=ctx.run,
-        args=(_worker, q, cancel, {"messages": input_messages, "thinking": thinking},
-              len(input_messages)),
+        args=(_worker, q, cancel, convs.graph, state_input, config, n_prev + 1),
         daemon=True,
     ).start()
 
@@ -132,13 +151,24 @@ def finish_job(job: dict):
                 break
         if not final:
             err = "I wasn't able to generate a response. Please try rephrasing."
+    checkpoint_id = None
+    if final:  # a completed turn: its last checkpoint becomes the conversation's head
+        try:
+            if not job["end"]:
+                raise threads.ThreadChanged("the run ended without a final checkpoint")
+            cp, n = job["end"]
+            store().record_turn(job["thread_id"], job["parent"], cp, n, question=job["prompt"],
+                                elapsed=elapsed, thinking=job["thinking"])
+            checkpoint_id = cp
+        except (threads.ThreadChanged, threads.ThreadNotFound):
+            final, err = None, ("This conversation changed or was deleted in another tab, "
+                                "so this answer wasn't saved. Open it again from the sidebar.")
 
     ss.turns.append({"role": "user", "content": job["prompt"]})
     ss.turns.append({"role": "assistant", "content": final or "", "steps": steps,
-                     "elapsed": elapsed, "error": err, "thinking": job["thinking"]})
+                     "elapsed": elapsed, "error": err, "thinking": job["thinking"],
+                     "checkpoint_id": checkpoint_id})
     if final:
-        ss.history += [HumanMessage(content=job["prompt"]), AIMessage(content=final)]
-        ss.history = ss.history[-MAX_HISTORY:]
         ss.animate = True
     ss.job = None
     st.rerun()  # redraw in idle mode: input, suggestions and edit buttons unlock
@@ -170,7 +200,7 @@ def run_job_ui(job: dict):
             job["last_event"] = now
             draw()
         elif kind == "done":
-            job["state"] = "done"
+            job["state"], job["end"] = "done", payload
         elif kind == "error":
             job["state"], job["error"] = "error", payload
         elif now - job["start"] > UI_TIMEOUT:

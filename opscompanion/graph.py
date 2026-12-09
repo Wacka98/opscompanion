@@ -399,7 +399,9 @@ def should_continue(state: AgentState) -> str:
 
 
 # ── Build the graph ──────────────────────────────────────────
-def build_graph():
+def build_graph(checkpointer=None):
+    """The agent graph. The app passes the Postgres checkpointer (one thread per
+    conversation); the CLI and the eval keep GRAPH, which has none."""
     g = StateGraph(AgentState)
     g.add_node("agent", agent_node)
     g.add_node("tools", tool_node)
@@ -409,10 +411,10 @@ def build_graph():
         END:     END,
     })
     g.add_edge("tools", "agent")
-    return g.compile()
+    return g.compile(checkpointer=checkpointer)
 
 
-def close_session(full_history: list) -> None:
+def close_session(full_history: list, session_id: str | None = None) -> None:
     """Summarize this session and save it as a long-term memory. Called
     once, when the interactive loop ends — not part of the graph itself,
     since LangGraph has no native 'session ended' event.
@@ -461,7 +463,8 @@ def close_session(full_history: list) -> None:
         return
 
     if summary and summary.strip().rstrip(".").upper() != "NONE":
-        saved = _memory_store.add_memory_if_new(summary, session_id=SESSION_ID, source="auto_summary")
+        saved = _memory_store.add_memory_if_new(summary, session_id=session_id or SESSION_ID,
+                                              source="auto_summary")
         if saved:
             print(f"[close_session] saved session summary to long-term memory")
 
