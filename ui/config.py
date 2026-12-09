@@ -1,6 +1,5 @@
 import os
 
-MAX_HISTORY = 12
 UI_TIMEOUT = int(os.getenv("UI_TIMEOUT", "240"))  # seconds before the UI stops waiting
 AVATAR = ":material/warehouse:"
 
