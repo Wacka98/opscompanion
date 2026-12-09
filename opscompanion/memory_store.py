@@ -1,17 +1,68 @@
+import contextvars
 import os
-from opscompanion.settings import enabled
 import re
-from qdrant_client import QdrantClient
-from qdrant_client.models import (Distance, VectorParams, PointStruct,
-                                  Filter, FilterSelector)
-from sentence_transformers import SentenceTransformer
-from datetime import datetime, timezone
+import time
 import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from qdrant_client import QdrantClient
+from qdrant_client.models import (Distance, VectorParams, PointStruct, Filter, FilterSelector,
+                                  FieldCondition, MatchValue, MatchAny, KeywordIndexParams)
+from sentence_transformers import SentenceTransformer
+
+from opscompanion.settings import enabled
 
 _embedder = SentenceTransformer("all-MiniLM-L6-v2")
 DEDUP_THRESHOLD = 0.85
 VECTOR_SIZE = 384
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
+
+# ---------- tenant scope ----------
+# Every memory belongs to one tenant (an account's random UUID). The tenant for
+# the current run is a context variable, like the database engine in db.py:
+# set per run (app: every rerun and in the worker thread; eval: a fixed eval
+# tenant; CLI: a fixed local tenant) and copied into threads with the context.
+# Every MemoryStore read and write filters by it, and raises without one.
+EVAL_TENANT = "00000000-0000-4000-8000-00000000e7a1"  # eval/ runs (own collection too)
+CLI_TENANT = "00000000-0000-4000-8000-0000000c1100"   # agent.py, the single local user
+
+_tenant = contextvars.ContextVar("tenant_id", default=None)
+
+
+class TenantRequired(RuntimeError):
+    """Memory was used without a tenant in scope."""
+
+
+def _checked(tenant_id: str | None) -> str | None:
+    if tenant_id is None:
+        return None
+    return str(uuid.UUID(str(tenant_id)))  # rejects a login name passed by mistake
+
+
+def use_tenant(tenant_id: str | None):
+    """Set the tenant for this context (None clears it). Returns a reset token."""
+    return _tenant.set(_checked(tenant_id))
+
+
+@contextmanager
+def tenant_scope(tenant_id: str):
+    token = use_tenant(tenant_id)
+    try:
+        yield
+    finally:
+        _tenant.reset(token)
+
+
+def current_tenant() -> str:
+    t = _tenant.get()
+    if not t:
+        raise TenantRequired("long-term memory needs a tenant: call use_tenant() for this run")
+    return t
+
+
+def _only(tenant_id: str, *extra) -> Filter:
+    return Filter(must=[FieldCondition(key="tenant_id", match=MatchValue(value=tenant_id)), *extra])
 
 
 class MemoryStore:
@@ -24,34 +75,47 @@ class MemoryStore:
         self.collection = collection
         if not self.client.collection_exists(self.collection):
             self._create()
-    
+        self._ensure_tenant_index()
+
     def _create(self):
         self.client.create_collection(
             collection_name=self.collection,
             vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
         )
-        
+
+    def _ensure_tenant_index(self):
+        # Qdrant's multitenancy setup: a keyword index on tenant_id marked is_tenant,
+        # so each tenant's points are stored together and filtered searches stay fast.
+        schema = self.client.get_collection(self.collection).payload_schema or {}
+        if "tenant_id" not in schema:
+            self.client.create_payload_index(
+                collection_name=self.collection, field_name="tenant_id",
+                field_schema=KeywordIndexParams(type="keyword", is_tenant=True), wait=True)
+
     def reset_collection(self, retries: int = 3):
-        """Eval-only: remove all points. Never called from the main app path.
-        Emptying is much cheaper than delete + create, which timed out when
-        repeated hundreds of times in a sweep."""
+        """Eval-only: remove the current tenant's points. Never called from the main
+        app path. Emptying is much cheaper than delete + create, which timed out
+        when repeated hundreds of times in a sweep."""
+        tenant = current_tenant()
         for attempt in range(retries):
             try:
                 if self.client.collection_exists(self.collection):
                     self.client.delete(
                         collection_name=self.collection,
-                        points_selector=FilterSelector(filter=Filter()),  # empty filter = all points
+                        points_selector=FilterSelector(filter=_only(tenant)),
                         wait=True,
                     )
                 else:
                     self._create()
+                    self._ensure_tenant_index()
                 return
             except Exception:
                 if attempt == retries - 1:
                     raise
                 time.sleep(2 * (attempt + 1))
-        
+
     def add_memory(self, text: str, session_id: str, source: str, tags: list[str] | None = None):
+        tenant = current_tenant()
         vector = _embedder.encode(text).tolist()
         self.client.upsert(
             collection_name=self.collection,
@@ -59,6 +123,7 @@ class MemoryStore:
                 id=str(uuid.uuid4()),
                 vector=vector,
                 payload={
+                    "tenant_id": tenant,
                     "text": text,
                     "session_id": session_id,
                     "source": source,
@@ -70,7 +135,7 @@ class MemoryStore:
 
     def add_memory_if_new(self, text: str, session_id: str, source: str, tags: list[str] | None = None,
                            dedup_threshold: float = 0.85) -> bool:
-        """Save a memory only if nothing near-identical already exists.
+        """Save a memory only if this tenant has nothing near-identical already.
         Returns True if it saved, False if it was skipped as a duplicate.
 
         dedup_threshold is deliberately much higher than the retrieval
@@ -84,14 +149,15 @@ class MemoryStore:
             return False
         self.add_memory(text, session_id=session_id, source=source, tags=tags)
         return True
-        
+
     def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD,
                           exact_ids: bool = True) -> list[str]:
+        tenant = current_tenant()
         if not query.strip():
             return []
         vector = _embedder.encode(query).tolist()
         hits = self.client.query_points(
-            collection_name=self.collection, query=vector, limit=k
+            collection_name=self.collection, query=vector, limit=k, query_filter=_only(tenant)
         ).points
         texts = [h.payload["text"] for h in hits if h.score >= min_score]
         # Hybrid (HYBRID_MEMORY=1): memories containing an exact ID from the
@@ -100,15 +166,22 @@ class MemoryStore:
             ids = set(HEX32.findall(query.lower()))
             if ids:
                 points, _ = self.client.scroll(
-                    collection_name=self.collection, limit=200, with_payload=True)
+                    collection_name=self.collection, scroll_filter=_only(tenant),
+                    limit=200, with_payload=True)
                 exact = [p.payload["text"] for p in points
                          if any(i in p.payload.get("text", "").lower() for i in ids)]
                 texts = (exact + [t for t in texts if t not in exact])[:k]
         return texts
-    
+
     def created_at_for(self, texts: list[str]) -> dict[str, str]:
         """When each of these memory texts was saved (latest copy wins), as ISO timestamps."""
-        points, _ = self.client.scroll(collection_name=self.collection, limit=500, with_payload=True)
+        tenant = current_tenant()
+        if not texts:
+            return {}
+        points, _ = self.client.scroll(
+            collection_name=self.collection,
+            scroll_filter=_only(tenant, FieldCondition(key="text", match=MatchAny(any=list(texts)))),
+            limit=500, with_payload=True)
         out: dict[str, str] = {}
         for pt in points:
             t, c = pt.payload.get("text"), pt.payload.get("created_at", "")
@@ -117,9 +190,11 @@ class MemoryStore:
         return out
 
     def recent(self, k: int = 3) -> list[str]:
-        """Most recently saved memories, newest first. No similarity search needed."""
+        """This tenant's most recently saved memories, newest first."""
+        tenant = current_tenant()
         points, _ = self.client.scroll(
-            collection_name=self.collection, limit=200, with_payload=True
+            collection_name=self.collection, scroll_filter=_only(tenant),
+            limit=200, with_payload=True
         )
         points = sorted(points, key=lambda p: p.payload.get("created_at", ""), reverse=True)
         return [p.payload["text"] for p in points[:k] if p.payload.get("text")]
@@ -139,8 +214,6 @@ def format_recency(hits: list[str], dates: dict[str, str], tiebreak: bool = Fals
         lines.append(f"- [{stamp} UTC] {h}")
     return "\n".join(lines)
 
-
-import re  # noqa: E402 (used by REFERENCE_QUERY below)
 
 # REFERENCE_QUERY: "my team's region", "our main category". Embedding the whole question
 # dilutes these with data words ("show delivery performance"); the phrase alone matches

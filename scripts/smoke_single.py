@@ -1,5 +1,8 @@
 import sys, os
 from opscompanion.graph import GRAPH
+from opscompanion.memory_store import CLI_TENANT, use_tenant
+
+use_tenant(CLI_TENANT)
 
 question = "Which product categories are at risk and who should I reorder from?"
 
