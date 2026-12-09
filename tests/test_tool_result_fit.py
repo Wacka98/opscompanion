@@ -44,6 +44,6 @@ def test_explicit_max_chars_still_honoured(monkeypatch):
     assert _truncate_tool_content("x" * 50, max_chars=100) == "x" * 50
 
 
-def test_tool_result_fit_off_by_default(monkeypatch):
-    monkeypatch.delenv("TOOL_RESULT_FIT", raising=False)
+def test_tool_result_fit_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("TOOL_RESULT_FIT", "0")
     assert not enabled("TOOL_RESULT_FIT")
