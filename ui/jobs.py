@@ -10,6 +10,7 @@ from agent import RECURSION_LIMIT
 from opscompanion import threads
 from opscompanion.db import _default_engine, use_engine
 from opscompanion.memory_store import use_tenant
+from opscompanion.observability import trace_ids
 from ui.config import UI_TIMEOUT, TOOL_LABELS, TIPS
 from ui.helpers import clean_content, extract_steps, short_args
 from ui.threads import store
@@ -51,6 +52,15 @@ def phase_label(msgs: list) -> str:
 # ---------- worker thread ----------
 def _worker(q: queue.Queue, cancel: threading.Event, graph, state_input: dict, config: dict,
             n_in: int):
+    """Runs one turn with the account (tenant GUID) and the conversation (thread id) on
+    its trace spans, as Phoenix's user.id and session.id."""
+    ids = config.get("configurable", {})
+    with trace_ids(user_id=ids.get("tenant_id"), session_id=ids.get("thread_id")):
+        _run(q, cancel, graph, state_input, config, n_in)
+
+
+def _run(q: queue.Queue, cancel: threading.Event, graph, state_input: dict, config: dict,
+         n_in: int):
     """Runs the graph off the main thread. Checks the cancel flag between graph steps.
     Reports the checkpoint the run ended at, so only a completed turn moves the head."""
     try:

@@ -30,6 +30,7 @@ from langgraph.checkpoint.postgres import PostgresSaver
 
 from opscompanion.accounts import database_url
 from opscompanion.memory_store import current_tenant
+from opscompanion.observability import trace_ids
 from opscompanion.prompting.context import compact_turn, split_turns
 
 TITLE_CHARS = 60       # a title is the first question, shortened to this
@@ -292,10 +293,12 @@ class ThreadStore:
 
 def summarize_in_background(store: ThreadStore, thread_id, summarizer) -> threading.Thread:
     """Run store.summarize in a daemon thread, with this context (the tenant) copied,
-    so leaving a conversation doesn't wait for the model call."""
+    so leaving a conversation doesn't wait for the model call. The summary's model
+    call is traced under the conversation's session and the tenant, like its turns."""
     def work():
         try:
-            store.summarize(thread_id, summarizer)
+            with trace_ids(user_id=current_tenant(), session_id=thread_id):
+                store.summarize(thread_id, summarizer)
         except Exception as e:  # never break the UI over a summary
             print(f"[threads] summary of {thread_id} skipped: {type(e).__name__}: {e}")
 
