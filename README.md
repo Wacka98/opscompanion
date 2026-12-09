@@ -34,6 +34,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Live progress.** Each tool call appears as it starts and finishes, with a timer and rotating tips.
 - **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
 - **Data tab.** Browse the raw tables the tools query, with paging, sorting and CSV download.
+- **Accounts with isolated memory.** Users sign in, and each account's long-term memory is kept apart from every other account's: no search, suggestion or saved note crosses between them (checked by `tests/test_tenant_isolation.py`). Passwords are stored only as hashes, and repeated failed sign-ins lock that user ID for a few minutes with a visible countdown.
 - **Memory-aware suggestions.** Follow-up chips come from long-term memory (Qdrant) first, then from the tools just used.
 - **Tool trace.** Expand any answer to see the exact arguments and raw results of every tool call.
 - **Thinking mode.** Toggle higher reasoning effort.
@@ -70,19 +71,23 @@ The Olist dataset is not included (CC BY-NC-SA 4.0).
 
 The Docker container mounts `./data` read-only, so `data/olist.db` must exist on the host before you start it.
 
-### Option A: Docker (app + Qdrant + Phoenix)
+### Option A: Docker (app + Qdrant + Phoenix + Postgres)
 
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL
 # build data/olist.db first (see "Get the data"), then:
-docker compose up --build
+docker compose up -d --build
+docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
 ```
+
+The seed script creates the demo accounts `alice`, `bob` and `carol` and prints each password once (or takes it from `DEMO_PASSWORD_<USER>` in `.env`). Sign in with one of them.
 
 - App: http://localhost:8501
 - Traces: http://localhost:6006 (stored in the `phoenix_storage` volume)
 - Qdrant memory starts empty and persists in the `qdrant_storage` volume.
+- Accounts live in Postgres, in the `postgres_storage` volume. Choose `POSTGRES_PASSWORD` before the first start: Postgres sets it only when it creates the volume. Use letters, digits, `-` and `_` only, since it also goes into `DATABASE_URL`.
 - If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
 - The app image is about 3.5 GB. It installs the CPU-only build of PyTorch, since the container uses no GPU (the default CUDA build made it 11 GB).
 
@@ -90,11 +95,11 @@ Stop with `docker compose down`. Don't add `-v`, because it deletes the volumes 
 
 Each rebuild leaves its build cache behind, which can grow to tens of GB. `docker builder prune -f` and `docker image prune -f` free it and keep the volumes.
 
-Phoenix and Qdrant run without authentication, so don't expose ports 6006, 4317 or 6333 publicly.
+Phoenix and Qdrant run without authentication, and Postgres is published on port 5432, so don't expose ports 6006, 4317, 6333 or 5432 publicly.
 
 ### Option B: Local with uv
 
-**Prerequisites:** Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for Qdrant and Phoenix), a [Groq](https://console.groq.com/) API key (or a reachable Ollama server), and about 10 GB of free disk space (the first install downloads several GB, mainly PyTorch).
+**Prerequisites:** Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for Qdrant, Phoenix and Postgres), a [Groq](https://console.groq.com/) API key (or a reachable Ollama server), and about 10 GB of free disk space (the first install downloads several GB, mainly PyTorch).
 
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
@@ -106,16 +111,19 @@ uv pip install -e .            # the app: the opscompanion package plus requirem
 # uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
 
 # 2. Configure
-cp .env.example .env            # set GROQ_API_KEY
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL
 
-# 3. Start Qdrant and Phoenix (memory and tracing)
-docker compose up -d qdrant phoenix
+# 3. Start Qdrant, Phoenix and Postgres (memory, tracing, accounts)
+docker compose up -d qdrant phoenix postgres
 
-# 4. Build the database (see "Get the data"), then run
+# 4. Create the demo accounts (wait until Postgres shows as healthy in docker compose ps)
+uv run python scripts/seed_users.py
+
+# 5. Build the database (see "Get the data"), then run
 uv run streamlit run app.py
 ```
 
-Open http://localhost:8501. Run it from the project root so the `opscompanion` and `ui` packages resolve, and restart Streamlit after editing files in `ui/` (the file watcher is off).
+Open http://localhost:8501 and sign in with a demo account. Run it from the project root so the `opscompanion` and `ui` packages resolve, and restart Streamlit after editing files in `ui/` (the file watcher is off).
 
 ### Tests
 
@@ -124,7 +132,7 @@ uv pip install -e ".[test]"
 uv run pytest
 ```
 
-The consistency and category-resolution tests need `data/olist.db`; they are skipped if the file is missing. CI runs the suite on every push.
+The consistency and category-resolution tests need `data/olist.db`; they are skipped if the file is missing. The account tests need Postgres (`DATABASE_URL`) and are skipped without it; each run uses its own throwaway schema. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push, with Postgres and Qdrant services, and fails if the account tests can't reach Postgres.
 
 ### Troubleshooting
 
@@ -132,8 +140,11 @@ The consistency and category-resolution tests need `data/olist.db`; they are ski
 |---|---|
 | `ModuleNotFoundError: opscompanion` or `ui` | Run from the project root |
 | Memory errors | Check Qdrant is up on port 6333 (`docker compose ps`) |
+| "Sign-in is unavailable" | Postgres isn't reachable: check it's healthy (`docker compose ps`) and that `DATABASE_URL` in `.env` uses the same password as `POSTGRES_PASSWORD` |
+| Changed `POSTGRES_PASSWORD` and now sign-in is unavailable | Postgres keeps the password it was created with; set the old one back, or change it inside Postgres with `ALTER USER opscompanion PASSWORD '…'` |
+| Seed script: "server closed the connection unexpectedly" | Postgres was still starting; wait until it's healthy and run it again |
 | Data tab empty, or "unable to open database file" | `data/olist.db` is missing; build it first |
-| Port already in use | Stop the other copy (Docker and local both use 8501, 6333, 6006, 4317) |
+| Port already in use | Stop the other copy (Docker and local both use 8501, 6333, 6006, 4317, 5432) |
 | Answers take about a minute | Groq's free tier rate-limits; wait or use Ollama |
 | Changes in `ui/` not showing | Restart Streamlit |
 | Code changes not showing in Docker | Rebuild: `docker compose up -d --build opscompanion` |
@@ -607,9 +618,9 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - **⏳ LLM calls have a hard timeout** (`LLM_CALL_HARD_TIMEOUT`, 180 s by default). A timed-out call's thread is abandoned, not killed, so it may keep running in the background until the request returns.
 - **🛑 Stop cannot interrupt an in-flight LLM call.** The UI frees immediately and the agent halts before its next step, but the current call finishes in the background and may still use tokens.
 - **🧠 Memory is not rolled back on edit.** Editing an earlier question reruns from that point, but anything already saved to long-term memory stays.
-- **🧍 Single-user by design.** Long-term memory lives in one shared Qdrant collection with no per-user namespace, so concurrent visitors would see each other's saved notes, including as 🧠 suggestion chips. Context statements are now saved automatically, which makes this matter more.
-- **🔓 No content-safety guardrails.** A deliberate scope decision for a single-user, read-only system; **must be addressed before any multi-user or public deployment.**
-- **🔓 Phoenix and Qdrant run without authentication.** Don't expose ports 6006, 4317 or 6333 publicly.
+- **💬 Conversations aren't stored yet.** Accounts and long-term memory are separated per user (every memory carries its owner's random tenant ID, and every read and write is filtered by it), but the current conversation lives only in the browser session: it is lost on refresh or sign-out, and only questions and final answers are kept between turns. Storing conversations per user in Postgres is in progress (see Roadmap).
+- **🔓 No content-safety guardrails or usage limits.** A deliberate scope decision for a read-only demo; **must be addressed before any public deployment.**
+- **🔓 Phoenix and Qdrant run without authentication, and Postgres is published on port 5432.** Don't expose ports 6006, 4317, 6333 or 5432 publicly. Phoenix is an admin view: it shows every user's traces.
 - **🔭 Tracing uses `SimpleSpanProcessor`** (synchronous export): fine for a demo, not for production.
 
 **Evaluation**
@@ -651,16 +662,20 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Evaluation dependencies in an optional `[eval]` install and pytest in `[test]`; the app install and Docker image carry only what the app needs (unused leftovers such as `onnxruntime` and `kubernetes` removed)
 - Docker image from 11 GB to 3.5 GB with CPU-only PyTorch
 - Phoenix Datasets and Experiments: the question set as a versioned dataset, each sweep as an experiment, built from stored results
+- Accounts and sign-in: Argon2 password hashes, a random tenant ID per account, and a lockout with a countdown that works the same for made-up user IDs, so it doesn't reveal which accounts exist
+- Long-term memory separated per account (Qdrant payload filter on the tenant ID, required on every read and write), with isolation tests down to a full agent run
 
 **Next**
+- Conversations stored per user in Postgres (LangGraph checkpointer), with full tool history like the eval, a list of past conversations, and an owner check on every one
+- `user.id` and `session.id` on app traces
 - Judge the shipped configuration (`fit`)
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
 
 **Before multi-user use**
 - Content-safety pass and adversarial red-teaming
-- Per-session memory namespaces and data isolation; `session.id` on app traces, with user feedback as session annotations
-- Usage limits and alerts per user
+- User feedback as session annotations
+- Usage limits per user, login rate limiting per client, and a tool-result cache (Redis)
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
@@ -669,4 +684,3 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Numeric grounding as a runtime check (dataset-independent)
 - Judge calibration against hand-labelled answers
 - Cost per request for the Groq backend (model pricing in Phoenix)
-- Production checkpointer (Redis + Postgres) in place of the in-memory history
