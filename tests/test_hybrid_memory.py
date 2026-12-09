@@ -1,6 +1,16 @@
-from opscompanion.memory_store import MemoryStore
+import uuid
+
+import pytest
+
+from opscompanion.memory_store import MemoryStore, tenant_scope
 
 SID = "4a3ca9315b744ce9f8e9374361493884"
+
+
+@pytest.fixture(autouse=True)
+def _tenant():
+    with tenant_scope(str(uuid.uuid4())):
+        yield
 
 
 def _store():

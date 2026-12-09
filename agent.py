@@ -4,6 +4,7 @@ setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from opscompanion.graph import GRAPH, BACKEND, RECURSION_LIMIT, close_session, GROQ_MODEL, OLLAMA_MODEL
+from opscompanion.memory_store import CLI_TENANT, use_tenant
 
 
 def format_reasoning_trace(messages: list) -> str:
@@ -31,6 +32,7 @@ def format_reasoning_trace(messages: list) -> str:
     return "\n".join(trace) if trace else "  (no tools called)"
 
 def run():
+    use_tenant(CLI_TENANT)  # the CLI is single-user: its memories live under one local tenant
     print("\n" + "="*55)
     print("  OpsCompanion")
     print(f"  Model   : {GROQ_MODEL + ' via Groq' if BACKEND == 'groq' else OLLAMA_MODEL + ' via Ollama'}")

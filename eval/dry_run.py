@@ -12,7 +12,7 @@ import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
 from opscompanion.graph import GRAPH, RECURSION_LIMIT
 from opscompanion.guardrails.guardrails import verify_response
-from opscompanion.memory_store import MemoryStore
+from opscompanion.memory_store import MemoryStore, EVAL_TENANT, use_tenant
 from eval_questions import QUESTIONS
 
 EVAL_COLLECTION = "episodic_memory_eval"
@@ -25,6 +25,7 @@ def _install_eval_memory_store():
     graph_before = id(graph_module._memory_store)
     tools_before = id(tools_module._memory_store)
 
+    use_tenant(EVAL_TENANT)  # memory needs a tenant; copied into the eval worker threads
     eval_store = MemoryStore(collection=EVAL_COLLECTION)
     graph_module._memory_store = eval_store
     tools_module._memory_store = eval_store

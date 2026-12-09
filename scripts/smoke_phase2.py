@@ -22,6 +22,9 @@ import re
 import time
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from opscompanion.graph import GRAPH, RECURSION_LIMIT
+from opscompanion.memory_store import CLI_TENANT, use_tenant
+
+use_tenant(CLI_TENANT)
 from groq import RateLimitError
 
 

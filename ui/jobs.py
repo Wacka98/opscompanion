@@ -8,6 +8,7 @@ from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 from agent import GRAPH, RECURSION_LIMIT
 from opscompanion.db import _default_engine, use_engine
+from opscompanion.memory_store import use_tenant
 from ui.config import MAX_HISTORY, UI_TIMEOUT, TOOL_LABELS, TIPS
 from ui.helpers import clean_content, extract_steps, short_args
 
@@ -73,12 +74,13 @@ def start_job(prompt: str, thinking: bool):
     if ss.get("job"):
         return
     use_engine(ss.get("engine", _default_engine))  # callbacks run before the page body
+    use_tenant(ss.get("tenant_id"))
     input_messages = ss.history + [HumanMessage(content=prompt)]
     q, cancel = queue.Queue(), threading.Event()
     now = time.time()
     ss.job = {"prompt": prompt, "thinking": thinking, "q": q, "cancel": cancel,
               "msgs": [], "state": "running", "error": None, "start": now, "last_event": now}
-    ctx = contextvars.copy_context()  # carries the active database into the thread
+    ctx = contextvars.copy_context()  # carries the active database and tenant into the thread
     threading.Thread(
         target=ctx.run,
         args=(_worker, q, cancel, {"messages": input_messages, "thinking": thinking},

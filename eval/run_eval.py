@@ -14,7 +14,7 @@ import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
 from opscompanion.graph import GRAPH, RECURSION_LIMIT
 from opscompanion.guardrails.guardrails import verify_response
-from opscompanion.memory_store import MemoryStore
+from opscompanion.memory_store import MemoryStore, EVAL_TENANT, use_tenant
 from eval_questions import QUESTIONS
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
@@ -27,6 +27,7 @@ def _install_eval_memory_store():
     """Point graph.py's module-level _memory_store at the isolated eval
     collection. Must run before any question executes, and the eval store
     must be re-wiped between questions (not just between modes)."""
+    use_tenant(EVAL_TENANT)  # memory needs a tenant; copied into the eval worker threads
     eval_store = MemoryStore(collection=EVAL_COLLECTION)
     graph_module._memory_store = eval_store
     tools_module._memory_store = eval_store
