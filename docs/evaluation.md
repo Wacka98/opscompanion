@@ -125,6 +125,7 @@ Per shape for `cand` (39 questions, before ID passthrough and the 7 December eva
 | All-pass | Share of questions where all 5 repeats completed |
 | Adherence | Share of turns passing every prompt-rule check: memory searched before data tools, no inventory claims, `[T#]` citations present, out-of-domain questions declined, IDs grounded, data used |
 | Tool P / R | Tool selection precision (no unnecessary calls) and recall (no missing calls) |
+| Params | Share of argument checks passed: a seller ID or category given to a tool must be one the question named, and every seller ID the question named must reach a tool call (n/a when the question names neither) |
 | Stability | Share of repeats that took the most common tool sequence |
 | Numeric grounding | Share of numbers in the answer that appear in the tool results or the question (a flag for review, not a verdict) |
 | Faithfulness | Judge: share of the answer's claims supported by the tool calls and results |
