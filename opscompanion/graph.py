@@ -33,6 +33,7 @@ from opscompanion.guardrails.guardrails import verify_response, log_verification
 from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend
 from opscompanion.tools.tool_registry import is_memory_tool
+from opscompanion import tool_cache
 
 _memory_store = MemoryStore()
 GROQ_API_KEY_1 = os.environ.get("GROQ_API_KEY")
@@ -369,7 +370,9 @@ def tool_node(state: AgentState):
             output = json.dumps({"error": f"Unknown tool: {tc['name']}"})
         else:
             try:
-                output = tool_fn.invoke(tc["args"], config={"metadata": {"ref_id": ref_id}})
+                output = tool_cache.call(  # TOOL_CACHE switch; off by default
+                    tc["name"], tc["args"],
+                    lambda: tool_fn.invoke(tc["args"], config={"metadata": {"ref_id": ref_id}}))
             except Exception as e:
                 output = json.dumps({"error": str(e)})
         print(f"[tool_node] result: {str(output)[:200]}")

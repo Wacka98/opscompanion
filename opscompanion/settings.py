@@ -21,6 +21,7 @@ SWITCHES = {
     "REFERENCE_QUERY": True,
     "CATEGORY_PASSTHROUGH": True,
     "TOOL_RESULT_FIT": True,
+    "TOOL_CACHE": False,
 }
 
 
