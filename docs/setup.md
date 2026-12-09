@@ -1,0 +1,110 @@
+[← Back to the README](../README.md)
+
+# Setup
+
+Two ways to run it. Both need the Olist database, which isn't in the repo (see "Get the data").
+
+## Get the data (both options)
+
+The Olist dataset is not included (CC BY-NC-SA 4.0).
+
+1. Download the [Olist dataset from Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) and put the CSV files in `data/raw/`.
+2. Build the SQLite database once on your machine: `uv run python scripts/setup_db.py` (this needs the install in Option B, step 1).
+3. Verify: `uv run python -m opscompanion.db`
+
+The Docker container mounts `./data` read-only, so `data/olist.db` must exist on the host before you start it.
+
+## Session secret (both options)
+
+Staying signed in across reloads needs a secret of at least 32 characters in `.env`. Without one the app still works, but every reload signs you out. After `cp .env.example .env`, this adds one, first making sure `.env` ends with a newline so the new line isn't glued onto the last one:
+
+```bash
+python3 -c "import pathlib, secrets; p = pathlib.Path('.env'); t = p.read_text(); p.write_text(t + ('' if t.endswith(chr(10)) else chr(10)) + 'SESSION_SECRET=' + secrets.token_urlsafe(48) + chr(10))"
+```
+
+Keep it out of git and out of chats. Changing it signs everyone out.
+
+## Option A: Docker (app + Qdrant + Phoenix + Postgres + Redis)
+
+```bash
+git clone https://github.com/Wacka98/opscompanion.git
+cd opscompanion
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL; add SESSION_SECRET (see "Session secret")
+# build data/olist.db first (see "Get the data"), then:
+docker compose up -d --build
+docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
+```
+
+The seed script creates the demo accounts `alice`, `bob` and `carol` and prints each password once (or takes it from `DEMO_PASSWORD_<USER>` in `.env`). Sign in with one of them.
+
+- App: http://localhost:8501
+- Traces: http://localhost:6006 (stored in the `phoenix_storage` volume)
+- Qdrant memory starts empty and persists in the `qdrant_storage` volume.
+- Accounts and conversations live in Postgres, in the `postgres_storage` volume. Choose `POSTGRES_PASSWORD` before the first start: Postgres sets it only when it creates the volume. Use letters, digits, `-` and `_` only, since it also goes into `DATABASE_URL`.
+- Usage counters, sign-in rate limits and session keys live in Redis. They are all short-lived, so nothing there needs backing up.
+- If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
+- The app image is about 3.5 GB. It installs the CPU-only build of PyTorch, since the container uses no GPU (the default CUDA build made it 11 GB).
+
+Stop with `docker compose down`. Don't add `-v`, because it deletes the volumes (traces and saved memories).
+
+Each rebuild leaves its build cache behind, which can grow to tens of GB. `docker builder prune -f` and `docker image prune -f` free it and keep the volumes.
+
+Phoenix, Qdrant and Redis run without authentication, and Postgres is published on port 5432, so don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly.
+
+## Option B: Local with uv
+
+**Prerequisites:** Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for Qdrant, Phoenix, Postgres and Redis), a [Groq](https://console.groq.com/) API key (or a reachable Ollama server), and about 10 GB of free disk space (the first install downloads several GB, mainly PyTorch).
+
+```bash
+git clone https://github.com/Wacka98/opscompanion.git
+cd opscompanion
+
+# 1. Install
+uv venv --python 3.12
+uv pip install -e .            # the app: the opscompanion package plus requirements.txt
+# uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
+
+# 2. Configure
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL; add SESSION_SECRET (see "Session secret")
+
+# 3. Start Qdrant, Phoenix, Postgres and Redis (memory, tracing, accounts and conversations, limits and sessions)
+docker compose up -d qdrant phoenix postgres redis
+
+# 4. Create the demo accounts (wait until Postgres shows as healthy in docker compose ps)
+uv run python scripts/seed_users.py
+
+# 5. Build the database (see "Get the data"), then run
+uv run streamlit run server.py
+```
+
+It prints `OpsCompanion: open http://localhost:8501`; open that and sign in with a demo account. `server.py` runs `app.py` and also serves the two small routes that set and clear the session cookie. `uv run streamlit run app.py` still works, but without staying signed in. `REDIS_URL` in `.env` already points at the Redis started in step 3. Run it from the project root so the `opscompanion` and `ui` packages resolve, and restart Streamlit after editing files in `ui/` (the file watcher is off).
+
+## Tests
+
+```bash
+uv pip install -e ".[test]"
+uv run pytest
+```
+
+The consistency and category-resolution tests need `data/olist.db`; they are skipped if the file is missing. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `ModuleNotFoundError: opscompanion` or `ui` | Run from the project root |
+| Memory errors | Check Qdrant is up on port 6333 (`docker compose ps`) |
+| "Sign-in is unavailable" | Postgres isn't reachable: check it's healthy (`docker compose ps`) and that `DATABASE_URL` in `.env` uses the same password as `POSTGRES_PASSWORD` |
+| Changed `POSTGRES_PASSWORD` and now sign-in is unavailable | Postgres keeps the password it was created with; set the old one back, or change it inside Postgres with `ALTER USER opscompanion PASSWORD '…'` |
+| Seed script: "server closed the connection unexpectedly" | Postgres was still starting; wait until it's healthy and run it again |
+| "New questions are paused" | Redis isn't reachable, so usage can't be checked: check it's healthy (`docker compose ps`) and `REDIS_URL` in `.env` |
+| "You've reached the limit …" or "You've used today's …" | A usage limit (see [Cost control](governance.md#-cost-control)): wait, raise it in `.env` and restart, or reset the counters |
+| Signed out on every reload | `SESSION_SECRET` is missing or shorter than 32 characters, the app was started with `app.py` instead of `server.py`, or Redis is down |
+| Import or config errors right after adding a line to `.env` | The line was glued onto the last one (`…=180SESSION_SECRET=…`) because `.env` had no final newline; split it |
+| Data tab empty, or "unable to open database file" | `data/olist.db` is missing; build it first |
+| Port already in use (`server.py` exits with "address already in use") | Stop the other copy (Docker and local both use 8501, 6333, 6006, 4317, 5432, 6379), or run on another port with `--server.port 8502` |
+| Answers take about a minute | Groq's free tier rate-limits; wait or use Ollama |
+| Changes in `ui/` not showing | Restart Streamlit |
+| Code changes not showing in Docker | Rebuild: `docker compose up -d --build opscompanion` |
+| Install fails with "No space left" | Free disk space; don't install under `/tmp` |
+| Ollama "error parsing tool call" on long conversations | The prompt overflowed the context window; raise `OLLAMA_NUM_CTX` (see [Evaluation](evaluation.md)) |
