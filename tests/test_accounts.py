@@ -205,6 +205,12 @@ def test_create_rejects_bad_input(uid, pw):
         accounts.create_user(uid, pw)
 
 
+def test_has_accounts():
+    assert accounts.has_accounts() is False
+    accounts.create_user("alice", "password-1")
+    assert accounts.has_accounts() is True
+
+
 def test_duplicate_user_id_rejected():
     accounts.create_user("alice", "password-1")
     with pytest.raises(ValueError):

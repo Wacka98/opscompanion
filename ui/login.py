@@ -8,6 +8,11 @@ from ui.styles import logo
 ss = st.session_state
 
 FAILED = "Sign-in failed. Check your user ID and password."
+NO_ACCOUNTS = (
+    "**No accounts yet.** Create the demo accounts (alice, bob, carol), then reload this page:\n\n"
+    "- local: `uv run python scripts/seed_users.py`\n"
+    "- Docker: `docker compose exec opscompanion python scripts/seed_users.py`\n\n"
+    "Each password is printed once, or taken from `DEMO_PASSWORD_<USER>` in `.env`.")
 
 
 @st.cache_resource(show_spinner=False)
@@ -35,6 +40,13 @@ def render_login() -> None:
         "<div class='hero-sub'>Each account has its own memory and conversations.</div></div>",
         unsafe_allow_html=True)
     _, mid, _ = st.columns([1, 2, 1])
+    try:
+        _schema_ready()
+        empty = not accounts.has_accounts()
+    except Exception:
+        empty = False  # database unreachable: the form reports it on submit
+    if empty:
+        mid.info(NO_ACCOUNTS)
     with mid, st.form("login", border=True):
         user_id = st.text_input("User ID", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
@@ -61,7 +73,7 @@ def render_login() -> None:
 
 
 def sign_out() -> None:
-    """Forget everything in this browser session, including the conversation."""
+    """Sign-out button callback: forget everything in this browser session.
+    The open conversation stays in Postgres for this account."""
     for key in list(ss.keys()):
         del ss[key]
-    st.rerun()
