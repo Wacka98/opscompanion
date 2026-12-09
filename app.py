@@ -9,7 +9,7 @@ from opscompanion.db import _default_engine, use_engine
 from ui.styles import inject_styles, logo
 from ui.chat_view import render_chat
 from ui.data_view import render_data
-from ui.login import render_login
+from ui.login import render_login, restore_session, session_cookie_tags
 from ui.threads import new_chat, render_thread_list, sign_out
 from opscompanion.memory_store import use_tenant
 
@@ -22,9 +22,11 @@ ss.setdefault("turns", [])      # what the UI shows (always user/assistant pairs
 ss.setdefault("job", None)      # the in-flight agent run, if any
 ss.setdefault("editing", None)  # index of the user turn being edited, if any
 use_engine(ss.get("engine", _default_engine))  # contextvars reset every rerun
+restore_session()  # a reload with a valid session cookie is signed in again
 use_tenant(ss.get("tenant_id"))  # memory reads/writes are scoped to this tenant
 
 inject_styles()
+session_cookie_tags()   # sets the cookie after sign-in, removes it after sign-out
 busy = ss.job is not None
 
 # ---------- sign-in gate: nothing below runs without a signed-in tenant ----------

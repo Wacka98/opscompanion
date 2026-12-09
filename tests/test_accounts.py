@@ -215,3 +215,11 @@ def test_duplicate_user_id_rejected():
     accounts.create_user("alice", "password-1")
     with pytest.raises(ValueError):
         accounts.create_user("ALICE", "password-2")
+
+def test_active_account():
+    acct = accounts.create_user("dora", "password123")
+    assert accounts.active_account(" Dora ") == acct
+    assert accounts.active_account("nobody") is None
+    with accounts.connect() as conn:
+        conn.execute("UPDATE app_users SET disabled = true WHERE user_id = 'dora'")
+    assert accounts.active_account("dora") is None
