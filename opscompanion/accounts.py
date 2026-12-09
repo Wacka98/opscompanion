@@ -120,6 +120,13 @@ def user_exists(user_id: str) -> bool:
                             (normalize_user_id(user_id),)).fetchone() is not None
 
 
+def has_accounts() -> bool:
+    """True once any account exists. The sign-in page uses it to tell a first-time
+    user to run the seed script; it says nothing about which accounts exist."""
+    with connect() as conn:
+        return conn.execute("SELECT 1 FROM app_users LIMIT 1").fetchone() is not None
+
+
 def _verify(password_hash: str, password: str) -> bool:
     try:
         return _hasher.verify(password_hash, password)
