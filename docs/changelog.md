@@ -1,0 +1,39 @@
+[← Back to the README](../README.md)
+
+# Changelog
+
+What has been built so far, oldest first. What's next is in the [README roadmap](../README.md#roadmap).
+
+- Context statements acknowledged and saved instead of running data tools (`CONTEXT_ACK`, on by default)
+- Long-thread evaluation (15 turns, full tool history) with input-token measurement; the context window is now on by default
+- One Phoenix trace per question run, with a `task_completed` annotation; ERROR status reserved for exceptions
+- Lineage with every sweep: switches, code commit, clean or dirty tree, data fingerprint and models
+- Code restructured into the `opscompanion` package, with all switches in one settings module
+- Judge scores per shape for `cand`
+- ID passthrough contract (`ID_PASSTHROUGH`, on by default), and a parameter metric that fails a turn when a named ID reaches no tool
+- Citation repair (`CITATION_REPAIR`, on by default)
+- Fact-update questions, including a new conversation that only memory connects; memory recency (`MEMORY_RECENCY`, on by default)
+- The eval passes full tool history like the app, with a 16k context, and context-statement turns expect `save_memory`
+- SQL over every sweep (`eval/sql.py`, DuckDB over the JSONL files)
+- `pyproject.toml`: the package installs with `uv pip install -e .`, and scripts no longer adjust `sys.path`
+- False and missing saves repaired (`SAVE_REPAIR`, on by default)
+- Memory search with "my/our …" phrases (`REFERENCE_QUERY`, on by default)
+- Switches compared with a baseline run straight before them, after results drifted within a day
+- Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
+- CI installs the package as the Quick start does (`uv pip install -e .`)
+- Judge scores for `refq` (shipped on 8 December), with every low faithfulness score checked against the tool trace
+- Judge scores for `fit` (shipped), with every low score checked against the tool trace: 6 real numeric slips in 208 turns
+- Category passthrough (`CATEGORY_PASSTHROUGH`, on by default): q10, the last failing question, passes
+- Tool results that fit (`TOOL_RESULT_FIT`, on by default): no top-10 result is cut, and every question passes in both modes
+- Tokens and latency per request: every request is a Phoenix trace
+- Evaluation dependencies in an optional `[eval]` install and pytest in `[test]`; the app install and Docker image carry only what the app needs (unused leftovers such as `onnxruntime` and `kubernetes` removed)
+- Docker image from 11 GB to 3.5 GB with CPU-only PyTorch
+- Phoenix Datasets and Experiments: the question set as a versioned dataset, each sweep as an experiment, built from stored results
+- Accounts and sign-in: Argon2 password hashes, a random tenant ID per account, and a lockout with a countdown that works the same for made-up user IDs, so it doesn't reveal which accounts exist
+- Long-term memory separated per account (Qdrant payload filter on the tenant ID, required on every read and write), with isolation tests down to a full agent run
+- Tenant eval check: with tenant-scoped memory the memory questions pass 20/20 in both modes, as before
+- Conversations stored per user in Postgres (LangGraph checkpointer), with full tool history like the eval, a list of past conversations, an owner check on every one, and a summary into long-term memory on leaving
+- `user.id` (tenant ID) and `session.id` (conversation) on app traces
+- Usage limits per account, sign-in rate limits per user ID and IP, and a tool-result cache (Redis), each failing closed or open by design
+- Staying signed in: a signed token in an HttpOnly cookie, allowlisted in Redis and revoked on sign-out
+- Cost per user and per conversation in Phoenix (the paid-tier equivalent for Groq)

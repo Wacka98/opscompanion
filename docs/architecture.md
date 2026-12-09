@@ -1,0 +1,170 @@
+[← Back to the README](../README.md)
+
+# Architecture
+
+## How the parts fit together
+
+```mermaid
+flowchart LR
+    U([User]) --> UI["server.py + app.py + ui/<br/>Streamlit"]
+    UI --> G["graph.py<br/>LangGraph<br/>agent_node ↔ tool_node"]
+    CLI["agent.py<br/>CLI"] --> G
+
+    subgraph CORE["opscompanion package"]
+        G
+        P["prompting/<br/>system prompt,<br/>context window"]
+        L["llm/<br/>backend selector,<br/>rate limiter"]
+        TL["tools/tools.py"]
+        MS["memory_store.py"]
+        GR["guardrails/<br/>verify_response,<br/>contracts"]
+        OB["observability.py"]
+        SET["settings.py<br/>switches"]
+        TC["tool_cache.py<br/>(TOOL_CACHE)"]
+        ACC["accounts.py<br/>sign-in"]
+        SES["sessions.py<br/>stay signed in"]
+        TH["threads.py<br/>conversations"]
+        LIM["limits.py<br/>usage and sign-in limits"]
+    end
+
+    subgraph CFG["config and templates"]
+        TPL["templates/system_prompt.j2"]
+        REG["config/tool_registry.yaml"]
+        RULES["config/guardrail_rules.yaml"]
+    end
+
+    subgraph EXT["services"]
+        OL[("Ollama<br/>self-hosted")]
+        GQ[("Groq API")]
+        DB[("SQLite<br/>data/olist.db")]
+        QD[("Qdrant<br/>memory")]
+        PX[("Phoenix<br/>traces")]
+        PG[("Postgres<br/>accounts, conversations")]
+        RD[("Redis<br/>limits, sessions, cache")]
+    end
+
+    G --> P
+    G --> L
+    G --> TC
+    TC --> TL
+    TC -.-> RD
+    G --> GR
+    G -.-> OB
+    SET -.-> G
+    TL --> DB
+    TL --> MS
+    MS --> QD
+    L --> OL
+    L -. fallback .-> GQ
+    OB --> PX
+    TPL --> P
+    REG --> P
+    RULES --> P
+    RULES --> GR
+    UI --> ACC
+    UI --> SES
+    UI --> TH
+    UI --> LIM
+    ACC --> PG
+    TH --> PG
+    G -. checkpoints .-> PG
+    SES --> RD
+    LIM --> RD
+```
+
+## How a question is answered
+
+(one user turn; guardrails are shaded, and the repair retry happens at most once per turn)
+
+```mermaid
+flowchart TD
+    Q(["User message"]) --> IN{"New request about the business?<br/>(topic word, not a context statement)"}
+    IN -->|"yes: graph searches memory first"| AM["Automatic search_memory call<br/>(memory-first)"]
+    IN -->|"no: the model decides what to call"| CTX
+
+    subgraph TOOLS["tool_node: runs every tool call"]
+        TN["🛡️ Input guardrail: validate_tool_input<br/>coerces each argument to its type"] --> RUN["Run the tool<br/>(read-only SQL or memory)"]
+        RUN --> TAG["Result truncated if long,<br/>tagged T# (data) or M# (memory)"]
+    end
+
+    AM -->|"runs as a tool call"| TN
+    TAG -->|"results go back to the model"| CTX
+
+    CTX["Build the model input, every time:<br/>system prompt + digest of older turns<br/>+ last 3 turns in full (incl. this turn's tool results)<br/>+ relevant memories as background"] --> LLM["agent_node: model call"]
+    LLM --> TC{"Did the model ask<br/>for tools?"}
+    TC -->|"yes: tool calls"| TN
+    TC -->|"no: it answered"| V["🛡️ Output guardrail: verify_response<br/>citations valid, save claims, tool contracts"]
+    V --> BR{"Contract broken<br/>and no retry yet this turn?"}
+    BR -->|"yes"| RP["Repair note sent to the model<br/>(one retry per turn)"]
+    RP -->|"model answers again,<br/>or asks for tools"| LLM
+    BR -->|"no"| A(["Final answer with T# citations<br/>anything still broken is logged, span ERROR"])
+
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#222
+    class TN,V,BR,RP guard
+```
+
+The model is called in a loop: each call either asks for tools, which run and feed their results into the next call, or gives an answer. Every call gets the full input, rebuilt each time. The guardrails sit at two points in that loop:
+
+- **Before a tool runs** (`guardrails/guardrails.py`, `validate_tool_input`, a decorator on every tool in `tools/tools.py`): each argument is coerced to the type the tool declares, for example a category given as the number `4471` becomes the text `"4471"`. It never raises; a value it can't coerce is passed on unchanged.
+- **After the model answers** (`verify_response`, called from `agent_node` in `graph.py`): the answer is checked against the tool calls made this turn. Invalid `[T#]`/`[M#]` citations and uncited data results are logged. The contracts in `config/guardrail_rules.yaml` decide what gets repaired: reorder advice needs `suggest_reorder`, a named seller ID must reach a tool (`ID_PASSTHROUGH`), an answer built on tool results must cite one (`CITATION_REPAIR`), and a claimed or requested save needs `save_memory` (`SAVE_REPAIR`). A broken contract sends the model back once with the contract's repair note; whatever is still broken after that is logged and its span marked ERROR.
+- **Inside the tools**, category names are matched loosely and an unknown one returns close suggestions instead of an empty result.
+
+Two separate limits keep a turn bounded:
+
+- **One repair retry per turn.** Only the output guardrail's repair counts here; if several contracts are broken, their repair notes go into that one retry together.
+- **A step limit per turn** (`RECURSION_LIMIT`, 15 by default, in `graph.py`). Every run of `agent_node` (one model call) and every run of `tool_node` (one round of tool calls) is a step, so after the memory-first search a turn has room for about six rounds of tools before its answer. These are not retries: the model chooses each call. A turn that reaches the limit ends with `GraphRecursionError` and no answer.
+- Each model call also has a hard timeout (`LLM_CALL_HARD_TIMEOUT`, 180 s).
+- **Tool results are capped** at 2,500 characters before the model sees them (`TOOL_RESULT_FIT`, on by default; 1,500 without it), so a top-10 result fits whole. A longer result is cut at a whole row, with a note to use the rows shown rather than call the tool again (see [Findings](evaluation.md#findings)).
+
+## Where the code lives
+
+```
+opscompanion/        the package: graph, db, memory_store, observability, paths, settings,
+                     accounts, threads, sessions, limits, tool_cache
+  llm/               backend choice and rate limiting
+  prompting/         system prompt and context window
+  guardrails/        response checks and tool contracts
+  tools/             tool definitions and registry
+server.py            app entry point: app.py plus the session-cookie routes
+app.py, ui/          the Streamlit app
+agent.py             command-line chat (one local user; questions and answers only between turns)
+config/              tool registry and tool contracts (YAML)
+templates/           what is rendered into the prompt (system_prompt.j2)
+eval/                evaluation harness, results and sql.py (DuckDB queries over every sweep)
+tests/               pytest suite
+scripts/             database setup and manual smoke scripts that call the live agent
+docs/                screenshots and the detailed pages linked from the README
+```
+
+- **`config/`** holds settings the code reads: the tool registry and the tool contracts. The contracts feed both the system prompt (as rule 3a, 3b, …) and the guardrail check, so an instruction and its enforcement can't drift apart. Point `GUARDRAIL_RULES` at a different file to use other rules.
+- **`opscompanion/settings.py`** is the one list of behaviour switches and their defaults (see [Switches](evaluation.md#switches)). Each is read through `enabled()`, so it can be overridden with an environment variable of the same name.
+- **`opscompanion/paths.py`** resolves `config/`, `templates/` and `data/` from the repository root, so nothing depends on the working directory.
+- **`tools/tools.py`** keeps each tool's own description (its docstring), which becomes the schema sent to the model.
+
+## Tool consistency
+
+The two seller tools share one per-order query, so their figures for the same seller always agree (checked by `tests/test_tool_consistency.py`). Tools that take a category accept small variations in the name (case, underscores, spaces) and suggest close matches when a name doesn't exist.
+
+## Features in detail
+
+- **Tool-calling ReAct agent** built with LangGraph, using five business tools plus long-term memory.
+- **Citation tags and guardrails.** Deterministic checks for missing or invalid citations, false "I saved that" claims, and tool inputs.
+- **Contracts with automatic repair.** Rules such as "reorder advice requires `suggest_reorder`", "a seller ID named in the question must reach a tool call" and "an answer built on tool results must cite them" live in `config/guardrail_rules.yaml`. When an answer breaks one, the agent is sent back once to fix it. In evaluation this removed all unbacked reorder advice (6 of 570 answers → 0) and all dropped seller IDs (23 calls → 0 of 290), and restored missing citation tags.
+- **Saves are checked, not just claimed.** If an answer says it saved or will remember something ("I'll record that"), or the user asked it to remember something, and `save_memory` wasn't called, the agent is sent back once to save it.
+- **Memory-first by construction.** For in-scope questions the graph calls `search_memory` itself before the model runs, so the check can't be skipped.
+- **Context statements are saved, not acted on.** When the user only states context ("Our main category is beleza_saude"), the agent acknowledges it and saves it to memory instead of running data tools. In evaluation, data-tool calls on such statements fell from 15 of 40 to 0, and saves rose from 0 to 35.
+- **Newest facts win.** Memory search lists saved facts newest first, with the time each was saved, and the prompt says a newer fact replaces an older one. When a user changes a fact ("our main category is now moveis_decoracao") and comes back in a new conversation, the agent uses the new one. Memory search also looks up each "my/our …" phrase in the question on its own ("my team's region"), so a fact about the user is found however it was worded when saved.
+- **Rolling context window.** Long conversations keep the last three turns in full plus a digest of important earlier facts. On 15-turn threads this cut input tokens by a third and removed every failed turn (see [Evaluation](evaluation.md)).
+- **Tool registry.** `config/tool_registry.yaml` records each tool's kind (data or memory) and its one-line prompt description; tests check it matches the tools the agent actually binds.
+- **Live progress.** Each tool call appears as it starts and finishes, with a timer and rotating tips.
+- **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
+- **Data tab.** Browse the raw tables the tools query, with paging, sorting and CSV download.
+- **Multi-user, with nothing shared between accounts.** Users sign in with a user ID and password, and each account gets a random tenant ID that scopes everything it touches: long-term memory, stored conversations, usage budgets, its session and its traces. Passwords are stored only as Argon2 hashes, and repeated failed sign-ins lock that user ID for a few minutes with a visible countdown. Isolation is tested down to a full agent run (see [Multi-user and isolation](governance.md#-multi-user-and-isolation)).
+- **Conversations kept per user.** Each conversation is stored in Postgres with its full tool history, so the agent sees earlier tool results on later turns, and the sidebar lists past conversations to reopen, rename or delete. A stopped or failed turn never becomes part of the conversation. When the user leaves a conversation, a short summary goes into their long-term memory.
+- **Stay signed in.** A signed session token in an HttpOnly cookie keeps the user signed in across reloads and tabs for 8 hours; signing out revokes it on the server.
+- **Cost control.** Per-account limits on questions and model tokens per minute and per day, sign-in rate limits, and an optional tool-result cache, all in Redis, with cost per user and per conversation visible in Phoenix (see [Cost control](governance.md#-cost-control)).
+- **Memory-aware suggestions.** Follow-up chips come from long-term memory (Qdrant) first, then from the tools just used.
+- **Tool trace.** Expand any answer to see the exact arguments and raw results of every tool call.
+- **Thinking mode.** Toggle higher reasoning effort.
+- **Dual backend with auto-failover.** Self-hosted Ollama when reachable, otherwise Groq.
+- **Observability.** Arize Phoenix tracing via OpenTelemetry. Every request is a trace, with the token counts of each model call and the latency of each step. In evaluation, each question run is its own trace with a pass/fail annotation, every metric is attached to its span, and each sweep records the code commit, data fingerprint and models it ran against. In the app, every trace carries the account's tenant ID as `user.id` and the conversation as `session.id`, so Phoenix groups a conversation's traces and shows tokens and cost per user.
+- **Evaluation harness.** Repeated-run sweeps with deterministic trajectory metrics, an LLM judge, and on/off switches for A/B testing each change (see [Evaluation](evaluation.md)).

@@ -1,0 +1,53 @@
+[← Back to the README](../README.md)
+
+# ⚠️ Known Limitations
+
+## Models and backends
+
+- **🎲 Model availability on Groq's free tier is volatile.** Two models were deprecated mid-project without notice (`qwen/qwen3.6-27b`, `llama-3.3-70b-versatile`), and a third (`qwen/qwen3.8-27b`) proved unsuitable as an agent model. All model config lives in `.env` for this reason.
+- **🧩 Not every model suits every role.** `qwen3.8-27b` failed tool-argument fidelity as an agent (5 of 5 trials) but works as a judge, which needs no tool calling.
+- **⏱️ Groq's free tier has two independent rate ceilings** (daily tokens and per-request tokens). `GROQ_MAX_TOKENS_ON/OFF` were tuned empirically per model.
+- **🔀 Reasoning settings don't transfer between backends**, even for the same base model. Groq uses `reasoning_effort`; Ollama uses a `reasoning` field whose behaviour is defined by the model's chat template. Re-verify any config when switching.
+- **🪟 Ollama truncates silently.** If a conversation outgrows `OLLAMA_NUM_CTX` (16,384 by default), Ollama drops the oldest tokens without warning, and the model may return an unparseable tool call. With the context window on, the largest call measured was 5,185 tokens; without it, an 8k context overflowed by about turn 11.
+- **🚫 Groq does not support `logprobs`** on any tested model.
+
+## Agent behaviour
+
+- **🏷️ Guardrails repair only their contracts, once.** Broken contracts (reorder advice without `suggest_reorder`, a named ID that reached no tool, an answer citing no tool result, a claimed or requested save with no `save_memory` call) trigger one retry; if the retry still breaks it, the answer goes out, the issue is logged, and the guardrail span is marked as an error. There is at most one retry per user turn, and the agent's tool loop is capped at 15 graph steps per turn (`RECURSION_LIMIT`); a turn that reaches it ends without an answer. Other issues, such as results that were fetched but not cited, are logged and shown in traces but not corrected.
+- **💾 Save checks go by wording.** False save claims and remember requests are recognised by their phrasing ("I'll record", "Noted.", "Remember…", "Note that…"). A claim or request worded in an unusual way can slip through; the checks were tuned against 2,140 real answers, not every possible phrasing.
+- **🪪 ID passthrough covers seller IDs only.** It recognises 32-character hex IDs and hyphenated identifiers of three or more parts, and checks the `seller_id` parameter, which is the only ID parameter the tools take.
+- **🕰️ Recency doesn't resolve every conflict.** Saved facts are ordered by time, not merged: both versions stay in memory, and the model can still cover both (one think_off run in smoke tests). Facts aren't keyed by subject, so "the newer one wins" relies on the model recognising that two memories describe the same thing.
+- **✂️ Multi-input requests can be shortcut in long histories.** Without the context window, the agent reused earlier results and skipped requested inputs (see [Findings](evaluation.md#findings)). The window removed this in evaluation, but no contract checks that every input a user asked for was fetched.
+- **🔢 Unusual values are checked only for seller IDs and categories.** `ID_PASSTHROUGH` and `CATEGORY_PASSTHROUGH` make sure a named seller ID or category reaches a tool. Other values the user names (a state, a city, a number of days) aren't checked the same way.
+- **🔁 Very long tool results are still cut.** Results over 2,500 characters are cut at a whole row. No tool's default result is that long, but a large `top_n` can be; the note then asks the model to use the rows shown.
+- **🔍 Citation checks are presence-only, not semantic.** They can't detect a citation that misdescribes what a tool returned; judge faithfulness is the complement.
+- **🧠 Memory search is similarity-based by default.** It can miss a memory even when the query contains the exact ID (exact matching is available behind `HYBRID_MEMORY`), and can surface memories about other entities. Searching with "my/our …" phrases makes it robust to how a fact about the user was worded, but a question that refers to such a fact without one still depends on the whole question's similarity.
+- **📉 "Worst delays" is ambiguous.** It can mean late % or days late; `get_delivery_performance` ranks by late %.
+
+## Data and tools
+
+- **📦 "Stockout risk" means sales velocity.** The dataset has no inventory levels. `check_stock_risk` ranks by units sold and groups by product, so a "category" figure is really the top product's volume. Rewording its description to say so made results worse (see [Experiments](evaluation.md#experiments-one-switch-at-a-time)), so the wording is unchanged.
+- **🗄️ Olist-specific tools.** The tools assume the Olist schema and hard-coded thresholds (for example `>= 50` units for HIGH risk, `>= 10` orders per seller). Other datasets would need a schema adapter and their own `config/` files.
+
+## App and deployment
+
+- **⏳ LLM calls have a hard timeout** (`LLM_CALL_HARD_TIMEOUT`, 180 s by default). A timed-out call's thread is abandoned, not killed, so it may keep running in the background until the request returns.
+- **🛑 Stop cannot interrupt an in-flight LLM call.** The UI frees immediately and the agent halts before its next step, but the current call finishes in the background and may still use tokens.
+- **🧠 Memory is not rolled back on edit.** Editing an earlier question reruns from that point, but anything already saved to long-term memory stays.
+- **💬 A conversation left by closing the tab isn't summarised.** The summary into long-term memory is written when the user switches conversation or signs out. Deleting a conversation doesn't remove what was already saved to memory.
+- **⏱️ Usage limits use fixed windows.** A burst across the edge of a minute can use up to twice the per-minute limit, and tokens are counted after each model call, so one question can overshoot a token limit before the next one is refused.
+- **🌐 The per-IP sign-in limit may see one IP.** Behind Docker's published port, every client can appear with the same address, so the per-IP limit then counts all clients together. The per-user-ID limit and the Postgres lockout still apply.
+- **🧱 Redis is a single point for limits and sessions.** If it's down, new questions pause and users must sign in again (by design, see [Cost control](governance.md#-cost-control)).
+- **🔓 No content-safety guardrails.** A deliberate scope decision for a read-only demo; **must be addressed before any public deployment.**
+- **🔓 Phoenix, Qdrant and Redis run without authentication, and Postgres is published on port 5432.** Don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view: it shows every user's traces.
+- **🔭 Tracing uses `SimpleSpanProcessor`** (synchronous export): fine for a demo, not for production.
+
+## Evaluation
+
+- **⚖️ The judge (`qwen3.8:27b`) was not calibrated** against human labels. It penalises paraphrase, its input format alone shifts scores by up to ±0.08, and it has misread tool results (see [Reading the judge scores](evaluation.md#reading-the-judge-scores)). It runs with thinking disabled, because thinking mode sometimes returned empty replies.
+- **🧵 Two eval versions.** Sweeps up to `idpass` passed only questions and answers between turns (8k context, 39 questions); later sweeps pass full tool history like the app (16k, 43 questions). Compare results only within one version.
+- **🧪 Long threads are graded more loosely in the middle.** The middle turns of q38–q41 are copied from other questions, but their ground-truth checks are not, so those turns are graded on tools and rules only. The turn that tests the remembered or updated fact is checked directly from its tool arguments.
+- **📏 The separate long-thread experiment had 3 runs per mode**, not 5; treat its pass@1 as indicative. Current sweeps run every question 5 times per mode.
+- **🎲 Results can shift between sessions** with identical code and settings, even within a day (see [Findings](evaluation.md#findings)), so each switch is compared with a baseline run straight before it, and a single changed question is rechecked before being attributed to a switch.
+- **🐢 Judging is slow.** About 2.5 to 3 hours per configuration (174 turns for `cand`, 214 for `refq`), so only reported configurations are judged.
+- **🧪 Judge scoring needs a GPU Ollama host.** It falls back to Groq otherwise, with reduced reliability.
