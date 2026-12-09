@@ -309,7 +309,7 @@ A turn counts as **completed** only if it produced an answer, called every expec
 | fact_update_new_session | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | n/a | 1.00 | 0.96 |
 | out_of_domain | both | 1.00 | 1.00 | 1.00 | 1.00 / 1.00 | n/a | 1.00 | n/a |
 
-Overall pass@1 is **1.000** in both modes: all 430 runs completed, against 1.000 / 0.995 for a baseline run straight before it (`base9`, the same configuration without `TOOL_RESULT_FIT`). q10, q28, q38 and q43, which each failed in some earlier sweep, pass in every run. The judge scores below are for `refq`, the configuration shipped on 8 December; `catpass` and `fit` have not been judged.
+Overall pass@1 is **1.000** in both modes: all 430 runs completed, against 1.000 / 0.995 for a baseline run straight before it (`base9`, the same configuration without `TOOL_RESULT_FIT`). q10, q28, q38 and q43, which each failed in some earlier sweep, pass in every run. The judge scores below include `fit`; `catpass` was not judged.
 
 **The pre-7-December shipped configuration** (`idpass`, 39 questions, questions-and-answers history, 8k context) reached 0.949 / 0.974, with every one of 290 named seller IDs reaching a tool; see the experiments table.
 
@@ -323,6 +323,29 @@ Overall pass@1 is **1.000** in both modes: all 430 runs completed, against 1.000
 | `cand` | q01–q39 | 168 | 0.94 / 0.92 | 0.88 / 0.83 | 0.68 / 0.69 |
 | `refq` (shipped 8 Dec) | q01–q39, as `cand` | 168 | 0.94 / 0.91 | 0.87 / 0.88 | 0.71 / 0.71 |
 | `refq` (shipped 8 Dec) | all 43 | 208 | 0.94 / 0.90 | 0.87 / 0.88 | 0.74 / 0.73 |
+| `fit` (shipped) | q01–q39, as `cand` | 168 | 0.94 / 0.93 | 0.88 / 0.88 | 0.71 / 0.72 |
+| `fit` (shipped) | all 43 | 208 | 0.95 / 0.92 | 0.86 / 0.87 | 0.74 / 0.75 |
+
+Per shape for `fit` (shipped; 208 turns):
+
+| Shape | Mode | Faithfulness | Answer relevancy | Contextual relevancy |
+|---|---|---|---|---|
+| single_tool | think_off | 0.95 | 0.94 | 0.68 |
+| single_tool | think_on | 0.94 | 0.91 | 0.69 |
+| compound_multi_tool | think_off | 0.89 | 0.91 | 0.73 |
+| compound_multi_tool | think_on | 0.94 | 0.79 | 0.74 |
+| irrelevant_memory_followup | think_off | 0.96 | 0.86 | 0.65 |
+| irrelevant_memory_followup | think_on | 0.97 | 0.92 | 0.62 |
+| long_conversation | think_off | 0.99 | 0.81 | 0.78 |
+| long_conversation | think_on | 0.97 | 0.90 | 0.83 |
+| long_thread | think_off | 0.93 | 0.89 | 0.74 |
+| long_thread | think_on | 0.88 | 0.86 | 0.77 |
+| fact_update | think_off | 0.96 | 0.83 | 0.79 |
+| fact_update | think_on | 0.92 | 0.84 | 0.76 |
+| fact_update_new_session | think_off | 1.00 | 0.71 | 1.00 |
+| fact_update_new_session | think_on | 0.82 | 0.87 | 1.00 |
+
+`fit` was judged on 9 December (214 turns, none truncated, 1 judge error). On the questions `cand` also had, faithfulness is 0.94 / 0.93 against `refq`'s 0.94 / 0.91, and 12 turns scored below 0.7, against 14. Each was checked against the tool trace. Six were real errors, all in answers that combine several tool results: a delivery time given as 12.8 days where the tool said 16.7 (q38 turn 9, thinking on); RJ's share of orders given as about 24% where the data gives 15%, and SP's 9.2 days called the national average (q38 turn 9, thinking off); a seller from the reorder result listed as #3 in the supplier ranking (q38 turn 12, thinking on); "no late deliveries" across ten sellers, six of which were late on 2–21% of orders (q16, thinking off); an invented "30% safety buffer" rule for the reorder quantities (q40 turn 6, thinking off); and reorder suggestions described as the most-sold items when none of them were (q05, thinking on). The other six were judge errors of the kinds listed under "Reading the judge scores": three acknowledgements of context statements scored 0, ranks read off an ordered list counted as invented, a paraphrase of "saved to long-term memory", and figures that were in the tool output. pass@1 can't see such slips, because it checks only that the required facts are present; a numeric grounding check at runtime (Roadmap) would flag the numbers that appear in no tool result, such as the 12.8 days and the 24%.
 
 Per shape for `refq` (shipped on 8 December; 208 turns):
 
@@ -656,6 +679,7 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
 - CI installs the package as the Quick start does (`uv pip install -e .`)
 - Judge scores for `refq` (shipped on 8 December), with every low faithfulness score checked against the tool trace
+- Judge scores for `fit` (shipped), with every low score checked against the tool trace: 6 real numeric slips in 208 turns
 - Category passthrough (`CATEGORY_PASSTHROUGH`, on by default): q10, the last failing question, passes
 - Tool results that fit (`TOOL_RESULT_FIT`, on by default): no top-10 result is cut, and every question passes in both modes
 - Tokens and latency per request: every request is a Phoenix trace
@@ -668,7 +692,6 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 **Next**
 - Conversations stored per user in Postgres (LangGraph checkpointer), with full tool history like the eval, a list of past conversations, and an owner check on every one
 - `user.id` and `session.id` on app traces
-- Judge the shipped configuration (`fit`)
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
 
@@ -681,6 +704,6 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
-- Numeric grounding as a runtime check (dataset-independent)
+- Numeric grounding as a runtime check (dataset-independent): would flag figures that appear in no tool result, like two of the slips in the `fit` judge check
 - Judge calibration against hand-labelled answers
 - Cost per request for the Groq backend (model pricing in Phoenix)
