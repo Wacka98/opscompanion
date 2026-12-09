@@ -2,7 +2,7 @@ import time
 
 import streamlit as st
 
-from opscompanion import accounts, limits
+from opscompanion import accounts, limits, sessions
 from ui.styles import logo
 
 ss = st.session_state
@@ -69,6 +69,12 @@ def render_login() -> None:
                 limits.login_succeeded(user_id)
                 ss.pop("login_retry_at", None)
                 ss.user_id, ss.tenant_id = result.account.user_id, result.account.tenant_id
+                started = sessions.start(result.account)  # None when sessions are off
+                if started:
+                    # The next page run sets the cookie with the code. The token stays in
+                    # server-side session state so sign-out can revoke it: this browser
+                    # session's st.context.cookies was read before the cookie existed.
+                    ss.session_code, ss.session_token = started
                 st.rerun()
             wait = max(result.retry_after or 0, limits.login_failed(ip, user_id))
             if wait:
@@ -81,8 +87,32 @@ def render_login() -> None:
             _lockout_countdown()
 
 
+def restore_session() -> None:
+    """A new browser session (page reload, new tab) with a valid session cookie is
+    signed in again without the password (see opscompanion/sessions.py)."""
+    if ss.get("tenant_id") or not sessions.enabled():
+        return
+    token = st.context.cookies.get(sessions.COOKIE)
+    account = sessions.restore(token)
+    if account:
+        ss.user_id, ss.tenant_id, ss.session_token = account.user_id, account.tenant_id, token
+
+
+def session_cookie_tags() -> None:
+    """Load the cookie routes from the page once: after sign-in to set the HttpOnly
+    cookie (single-use code, never the token), after sign-out to remove it."""
+    code = ss.pop("session_code", None)
+    if code:
+        st.html(f'<img src="/oc-auth/session?code={code}" alt="" width="0" height="0" '
+                'style="display:none">')
+    if ss.pop("clear_session_cookie", False):
+        st.html('<img src="/oc-auth/clear" alt="" width="0" height="0" style="display:none">')
+
+
 def sign_out() -> None:
-    """Sign-out button callback: forget everything in this browser session.
-    The open conversation stays in Postgres for this account."""
+    """Sign-out button callback: forget everything in this browser session and
+    revoke its session token. The open conversation stays in Postgres for this account."""
+    sessions.end(ss.get("session_token") or st.context.cookies.get(sessions.COOKIE))
     for key in list(ss.keys()):
         del ss[key]
+    ss.clear_session_cookie = sessions.enabled()

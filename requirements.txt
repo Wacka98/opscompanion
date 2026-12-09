@@ -105,5 +105,6 @@ psycopg[binary]==3.3.10
 psycopg-pool==3.3.4
 argon2-cffi==25.1.0
 redis==8.2.0
+PyJWT==2.15.1
 arize-phoenix-otel
 openinference-instrumentation-langchain

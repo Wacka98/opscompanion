@@ -120,6 +120,16 @@ def user_exists(user_id: str) -> bool:
                             (normalize_user_id(user_id),)).fetchone() is not None
 
 
+def active_account(user_id: str) -> Account | None:
+    """The account for this user ID if it exists and isn't disabled (for restoring a
+    signed-in session from its cookie; the password was checked at sign-in)."""
+    with connect() as conn:
+        row = conn.execute("SELECT user_id, tenant_id FROM app_users "
+                           "WHERE user_id = %s AND NOT disabled",
+                           (normalize_user_id(user_id),)).fetchone()
+    return Account(row[0], str(row[1])) if row else None
+
+
 def has_accounts() -> bool:
     """True once any account exists. The sign-in page uses it to tell a first-time
     user to run the seed script; it says nothing about which accounts exist."""
