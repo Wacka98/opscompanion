@@ -377,8 +377,10 @@ flowchart LR
     RES --> M["metrics_v2.py<br/>pass@1, adherence, tool P/R"]
     RES --> J["deepeval_score_v2.py<br/>LLM judge"]
     RES --> SQL["sql.py<br/>DuckDB across sweeps"]
-    RUN -.-> PX[("Phoenix<br/>traces, annotations")]
+    RUN -.-> PX[("Phoenix<br/>traces, annotations,<br/>dataset, experiments")]
     J -.-> PX
+    RES --> PE["phoenix_experiments.py<br/>sweeps as experiments"]
+    PE -.-> PX
     M --> D{"pass@1 ≥ baseline in both modes<br/>and target improves?"}
     SQL --> D
     D -->|yes| ON["Default on"]
