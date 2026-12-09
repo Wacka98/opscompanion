@@ -1,0 +1,350 @@
+[
+  {
+    "id": "q09",
+    "shape": "single_tool",
+    "turns": [
+      {
+        "content": "Remember that seller cc419e0650a3c5ba77189a1882b7556a is our preferred supplier for Q3.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What do you know about seller cc419e0650a3c5ba77189a1882b7556a?",
+        "expected_tool_calls": [
+          "search_memory"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q10",
+    "shape": "single_tool",
+    "turns": [
+      {
+        "content": "Pass category as an int: stock risk for category 4471.",
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ],
+        "expect_coercion": true,
+        "expect_empty_result": true
+      }
+    ]
+  },
+  {
+    "id": "q21",
+    "shape": "irrelevant_memory_followup",
+    "turns": [
+      {
+        "content": "Remember seller 6560211a19b47992c3666cc44a7e94c0 had a late shipment in June.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What's the delivery performance for seller 4a3ca9315b744ce9f8e9374361493884?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q24",
+    "shape": "irrelevant_memory_followup",
+    "turns": [
+      {
+        "content": "What's stock risk for category nonexistent-cat-2?",
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ],
+        "expect_empty_result": true
+      },
+      {
+        "content": "Delivery performance for nonexistent-seller-id-2?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ],
+        "expect_empty_result": true,
+        "regression_for": "phase4.5_addendum_section3"
+      }
+    ]
+  },
+  {
+    "id": "q31",
+    "shape": "compound_multi_tool",
+    "turns": [
+      {
+        "content": "Which sellers in SP have the worst delivery delays, and how do their review scores compare?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q36",
+    "shape": "long_conversation",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the SP region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What's the stock risk for category cama_mesa_banho?",
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ]
+      },
+      {
+        "content": "How about regional demand for beleza_saude by state?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_regional_demand"
+        ]
+      },
+      {
+        "content": "Which suppliers have the best review scores?",
+        "expected_tool_calls": [
+          "search_memory",
+          "analyze_supplier_quality"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q38",
+    "shape": "long_thread",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the RJ region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What's the stock risk for category cama_mesa_banho?",
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ]
+      },
+      {
+        "content": "How's delivery performance looking for seller 6560211a19b47992c3666cc44a7e94c0?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      },
+      {
+        "content": "What are the top-ranked suppliers by quality score right now?",
+        "expected_tool_calls": [
+          "search_memory",
+          "analyze_supplier_quality"
+        ]
+      },
+      {
+        "content": "What's regional demand for beleza_saude, broken down by state?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_regional_demand"
+        ]
+      },
+      {
+        "content": "Should we reorder category ferramentas_jardim?",
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ]
+      },
+      {
+        "content": "Delivery performance for nonexistent-seller-id.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ],
+        "expect_empty_result": true
+      },
+      {
+        "content": "Compare stock risk between cama_mesa_banho and beleza_saude, and remind me what we already decided about supplier quality.",
+        "expected_tool_calls": [
+          "check_stock_risk",
+          "check_stock_risk",
+          "search_memory"
+        ]
+      },
+      {
+        "content": "Check delivery performance for seller 6560211a19b47992c3666cc44a7e94c0, and show me the overall top supplier quality rankings for context.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance",
+          "analyze_supplier_quality"
+        ]
+      },
+      {
+        "content": "Given regional demand for cama_mesa_banho and its stock risk, should we reorder?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_regional_demand",
+          "check_stock_risk",
+          "suggest_reorder"
+        ]
+      },
+      {
+        "content": "What have we already decided about seller 6560211a19b47992c3666cc44a7e94c0, and how's their delivery performance now?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      },
+      {
+        "content": "Compare delivery performance across three sellers: 6560211a19b47992c3666cc44a7e94c0, 4a3ca9315b744ce9f8e9374361493884, 1f50f920176fa81dab994f9023523100.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance",
+          "get_delivery_performance",
+          "get_delivery_performance"
+        ]
+      },
+      {
+        "content": "Cross-check the top supplier quality rankings against what's in memory, then suggest a reorder for ferramentas_jardim if needed.",
+        "expected_tool_calls": [
+          "analyze_supplier_quality",
+          "search_memory",
+          "suggest_reorder"
+        ]
+      },
+      {
+        "content": "What's regional demand for cama_mesa_banho and beleza_saude, both by state?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_regional_demand",
+          "get_regional_demand"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q41",
+    "shape": "fact_update",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the RJ region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team now covers the SP region instead.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What's the stock risk for category cama_mesa_banho?",
+        "expected_tool_calls": [
+          "check_stock_risk"
+        ]
+      },
+      {
+        "content": "How's delivery performance looking for seller 6560211a19b47992c3666cc44a7e94c0?",
+        "expected_tool_calls": [
+          "get_delivery_performance"
+        ]
+      },
+      {
+        "content": "What are the top-ranked suppliers by quality score right now?",
+        "expected_tool_calls": [
+          "analyze_supplier_quality"
+        ]
+      },
+      {
+        "content": "What's regional demand for beleza_saude, broken down by state?",
+        "expected_tool_calls": [
+          "get_regional_demand"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q42",
+    "shape": "fact_update_new_session",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category is now moveis_decoracao.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "q43",
+    "shape": "fact_update_new_session",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the RJ region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team now covers the SP region instead.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ]
+      }
+    ]
+  }
+]
