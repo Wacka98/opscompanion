@@ -17,6 +17,16 @@ A turn counts as **completed** only if it produced an answer, called every expec
 
 **In Phoenix**, each question run is its own trace, rooted at an `eval.question` span with one `eval.turn` span per turn and the agent's LLM and tool calls nested underneath. Each code metric and judge score is attached to its turn span as an annotation, and each trace carries a `task_completed` pass/fail annotation. Span status is ERROR only when a run hit an exception or timeout; a wrong answer is recorded through `task_completed` and the `eval.completed` attribute, so the error rate isn't mixed with answer quality. Within a run, a guardrail check (`verify_response`) is marked ERROR only if a problem remains after the agent's one repair retry; a problem the retry fixed is listed in the check's `evaluator.repaired` attribute, and a check that triggered a retry carries `evaluator.repair_requested`. Filter by `eval.sweep` to compare configurations. Finished sweeps can also be published as Phoenix Experiments with `eval/phoenix_experiments.py`: the 43 questions form a versioned dataset (`opscompanion-questions-v2`), each sweep and mode is one experiment, and each question run is linked to its trace and scored for completion, adherence, tool precision and recall, and (where the sweep was judged) the judge scores. Phoenix's experiment view then compares two sweeps question by question. The script reads the stored results only, so it needs no GPU, and skips experiments already published.
 
+<p align="center">
+  <img src="11-phoenix-eval-trace.png" alt="One eval run in Phoenix: question span, turn spans and agent calls"><br>
+  <em>One eval run in Phoenix (q38, a 15-turn thread, from the shipped fit sweep, thinking on): the question span with one span per turn, the agent's model and tool calls and guardrail checks nested underneath, and the run's attributes and task_completed score.</em>
+</p>
+
+<p align="center">
+  <img src="10-phoenix-experiments.png" alt="Phoenix dataset with one experiment per sweep and mode"><br>
+  <em>The 43 questions as a versioned Phoenix dataset, with each sweep and reasoning mode as an experiment, scored for completion, adherence, tool precision and recall, and judge scores where judged.</em>
+</p>
+
 ### Results: shipped configuration
 
 (sweep `fit`: memory-first, guardrail repair, context statements, the context window, ID passthrough, citation repair, memory recency, save repair, reference queries, category passthrough and tool results that fit all on)

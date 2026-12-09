@@ -6,6 +6,11 @@
 
 The app is built to show that several users can share it without any information passing between them. Each account has a random tenant ID, and every place that stores or shows user data is scoped by it.
 
+<p align="center">
+  <img src="05-signin.png" alt="Sign-in page" width="420"><br>
+  <em>Sign-in: each account has its own memory and conversations.</em>
+</p>
+
 ```mermaid
 flowchart TD
     S(["Sign-in, or a restored session cookie"]) --> T["The account's tenant ID<br/>(a random GUID, never the user name)"]
@@ -27,6 +32,16 @@ flowchart TD
 | Staying signed in | Browser cookie, Redis allowlist | A token is restored only to its own tenant, only while it is on the allowlist, and only if the account is still enabled | `test_sessions.py` |
 | Traces | Phoenix | `user.id` is the tenant ID (not the user name) and `session.id` the conversation | `test_threads.py` |
 | Tool-result cache | Redis | Holds only data-tool results over the shared, read-only Olist database, which don't depend on who asked; memory tools are never cached | `test_tool_cache.py` |
+
+<p align="center">
+  <img src="06-isolation.png" alt="carol asks for the main category; her memory search finds nothing" width="700"><br>
+  <em>Signed in as carol, who has saved nothing: her memory search finds nothing ([M1]), so the answer comes from the sales data. Facts other accounts saved are never searched.</em>
+</p>
+
+<p align="center">
+  <img src="09-phoenix-app-trace.png" alt="Phoenix traces with the user column and guardrail spans"><br>
+  <em>App traces in Phoenix: every span carries the account's tenant ID as the user, and the guardrails are spans of their own (validate_tool_input before each tool, verify_response after each answer).</em>
+</p>
 
 **Conversations.** Each conversation is one LangGraph thread in the Postgres checkpointer, so the full tool history (calls and results) carries over between turns, as in the eval. A turn runs from the conversation's last recorded checkpoint and is recorded only when it finishes, so a stopped or failed turn never becomes part of the conversation, and editing an earlier question forks from the turn before it. When the user switches conversation or signs out, the part not yet summarised is summarised in the background into that user's long-term memory.
 
@@ -50,6 +65,11 @@ All accounts share one Groq organization, and Groq's limits apply per organizati
 
 **How the usage limits work.** A question is admitted only if every counter for that account still has room. Admitting it counts it; a refused question isn't counted. Tokens are counted after each model call, from the usage the call reports, including the summary written when the user leaves a conversation, so one long question can take a token counter past its limit; the next question then waits. Windows are fixed: each calendar minute, and each day until 00:00 UTC. The defaults are deliberately tight for a demo: six accounts using their full 30,000 tokens a day fit inside the organization's 200,000, and two at the per-minute limit fill its 8,000. In one browser tab the chat input is disabled while an answer runs, so the per-minute question limit mainly guards against several tabs or scripts; the daily and token limits are the main cost control. All four are `.env` settings (`USAGE_QUESTIONS_PER_MINUTE`, `USAGE_QUESTIONS_PER_DAY`, `USAGE_TOKENS_PER_MINUTE`, `USAGE_TOKENS_PER_DAY`; 0 means no limit); restart the app after changing them.
 
+<p align="center">
+  <img src="07-limit.png" alt="A question refused by the per-minute token budget" width="800"><br>
+  <em>A per-account token budget at work: after a large reorder answer, the next question waits until this minute's 4,000 tokens free up.</em>
+</p>
+
 ```bash
 docker compose exec redis redis-cli --scan --pattern 'oc:usage:*'                                   # current counters
 docker compose exec redis sh -c "redis-cli --scan --pattern 'oc:usage:*' | xargs -r redis-cli del"  # reset them
@@ -58,3 +78,8 @@ docker compose exec redis sh -c "redis-cli --scan --pattern 'oc:usage:*' | xargs
 **The cache saves time, not tokens.** With `TOOL_CACHE=1`, results of the five data tools are kept for an hour (`TOOL_CACHE_TTL_SECONDS`), keyed by the tool, its arguments and the database file's size and modification time, so a rebuilt database starts afresh. Only the default Olist database is cached, and errors never are. The model sees exactly the same result either way, so a hit saves the SQL query's time, not model tokens. Each hit appears in Phoenix as its own tool span (`cache.hit`, `cache.saved_ms`), and `uv run python -m opscompanion.tool_cache` prints hits, misses, hit rate and seconds saved. It is off by default until its hit rate in real use is known.
 
 **Cost per user and per conversation.** Phoenix prices each model call from its token counts with its built-in pricing table (`gpt-oss-20b` at $0.07 per million input tokens and $0.30 per million output; Groq lists $0.075 and $0.30). Since app traces carry `user.id` and `session.id`, the cost of each account and each conversation can be read in Phoenix. The free tier bills nothing, so the figure is what the same use would cost on Groq's paid tier; calls to Ollama have no price.
+
+<p align="center">
+  <img src="08-phoenix-sessions.png" alt="Phoenix Sessions view with user, tokens and cost per conversation"><br>
+  <em>Phoenix Sessions: one row per conversation, with the account's tenant ID as the user, and tokens and cost per conversation.</em>
+</p>

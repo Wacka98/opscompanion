@@ -117,9 +117,19 @@ Every account gets a random tenant ID, and every place that stores or shows user
 
 Each row has its own tests, including a full agent run in which neither user's memories reach the other's model input. Details: **[docs/governance.md](docs/governance.md#-multi-user-and-isolation)**.
 
+<p align="center">
+  <img src="docs/06-isolation.png" alt="carol asks for the main category; her memory search finds nothing" width="700"><br>
+  <em>Signed in as carol, who has saved nothing: her memory search finds nothing ([M1]), so the answer comes from the sales data. Facts other accounts saved are never searched.</em>
+</p>
+
 ## 💰 Cost control
 
 All accounts share one Groq organization, whose free tier allows 8,000 tokens per minute and 200,000 per day for `gpt-oss-20b`. Each account therefore gets its own limits (by default 1 question per minute, 15 per day, 4,000 tokens per minute and 30,000 per day), sign-in is rate-limited, and a tool-result cache can save repeated SQL. Usage limits fail closed if Redis is down, so no model spend goes uncounted. Phoenix shows the cost of each account and each conversation. Details: **[docs/governance.md](docs/governance.md#-cost-control)**.
+
+<p align="center">
+  <img src="docs/08-phoenix-sessions.png" alt="Phoenix Sessions view with user, tokens and cost per conversation"><br>
+  <em>Phoenix Sessions: one row per conversation, with the account's tenant ID as the user, and tokens and cost per conversation.</em>
+</p>
 
 ---
 
@@ -133,6 +143,11 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 | `base9` (baseline run straight before it) | 1.000 / 0.995 | | |
 
 Every candidate change sits behind a switch and becomes a default only if pass@1 holds or improves in both modes against a baseline run straight before it. Every judge score below 0.7 was checked against the tool trace: in `fit`, 6 of 208 turns were real numeric slips and 6 were judge errors.
+
+<p align="center">
+  <img src="docs/10-phoenix-experiments.png" alt="Phoenix dataset with one experiment per sweep and mode"><br>
+  <em>The 43 questions as a versioned Phoenix dataset, with each sweep and reasoning mode as an experiment, scored for completion, adherence, tool precision and recall, and judge scores where judged.</em>
+</p>
 
 Method, every sweep, findings, switches and how to reproduce: **[docs/evaluation.md](docs/evaluation.md)**.
 
