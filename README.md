@@ -34,12 +34,15 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Live progress.** Each tool call appears as it starts and finishes, with a timer and rotating tips.
 - **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
 - **Data tab.** Browse the raw tables the tools query, with paging, sorting and CSV download.
-- **Accounts with isolated memory.** Users sign in, and each account's long-term memory is kept apart from every other account's: no search, suggestion or saved note crosses between them (checked by `tests/test_tenant_isolation.py`). Passwords are stored only as hashes, and repeated failed sign-ins lock that user ID for a few minutes with a visible countdown.
+- **Multi-user, with nothing shared between accounts.** Users sign in with a user ID and password, and each account gets a random tenant ID that scopes everything it touches: long-term memory, stored conversations, usage budgets, its session and its traces. Passwords are stored only as Argon2 hashes, and repeated failed sign-ins lock that user ID for a few minutes with a visible countdown. Isolation is tested down to a full agent run (see [Multi-user and isolation](#-multi-user-and-isolation)).
+- **Conversations kept per user.** Each conversation is stored in Postgres with its full tool history, so the agent sees earlier tool results on later turns, and the sidebar lists past conversations to reopen, rename or delete. A stopped or failed turn never becomes part of the conversation. When the user leaves a conversation, a short summary goes into their long-term memory.
+- **Stay signed in.** A signed session token in an HttpOnly cookie keeps the user signed in across reloads and tabs for 8 hours; signing out revokes it on the server.
+- **Cost control.** Per-account limits on questions and model tokens per minute and per day, sign-in rate limits, and an optional tool-result cache, all in Redis, with cost per user and per conversation visible in Phoenix (see [Cost control](#-cost-control)).
 - **Memory-aware suggestions.** Follow-up chips come from long-term memory (Qdrant) first, then from the tools just used.
 - **Tool trace.** Expand any answer to see the exact arguments and raw results of every tool call.
 - **Thinking mode.** Toggle higher reasoning effort.
 - **Dual backend with auto-failover.** Self-hosted Ollama when reachable, otherwise Groq.
-- **Observability.** Arize Phoenix tracing via OpenTelemetry. Every request is a trace, with the token counts of each model call and the latency of each step. In evaluation, each question run is its own trace with a pass/fail annotation, every metric is attached to its span, and each sweep records the code commit, data fingerprint and models it ran against.
+- **Observability.** Arize Phoenix tracing via OpenTelemetry. Every request is a trace, with the token counts of each model call and the latency of each step. In evaluation, each question run is its own trace with a pass/fail annotation, every metric is attached to its span, and each sweep records the code commit, data fingerprint and models it ran against. In the app, every trace carries the account's tenant ID as `user.id` and the conversation as `session.id`, so Phoenix groups a conversation's traces and shows tokens and cost per user.
 - **Evaluation harness.** Repeated-run sweeps with deterministic trajectory metrics, an LLM judge, and on/off switches for A/B testing each change (see [Evaluation](#-evaluation)).
 
 ## Tools
@@ -71,12 +74,22 @@ The Olist dataset is not included (CC BY-NC-SA 4.0).
 
 The Docker container mounts `./data` read-only, so `data/olist.db` must exist on the host before you start it.
 
-### Option A: Docker (app + Qdrant + Phoenix + Postgres)
+### Session secret (both options)
+
+Staying signed in across reloads needs a secret of at least 32 characters in `.env`. Without one the app still works, but every reload signs you out. After `cp .env.example .env`, this adds one, first making sure `.env` ends with a newline so the new line isn't glued onto the last one:
+
+```bash
+python3 -c "import pathlib, secrets; p = pathlib.Path('.env'); t = p.read_text(); p.write_text(t + ('' if t.endswith(chr(10)) else chr(10)) + 'SESSION_SECRET=' + secrets.token_urlsafe(48) + chr(10))"
+```
+
+Keep it out of git and out of chats. Changing it signs everyone out.
+
+### Option A: Docker (app + Qdrant + Phoenix + Postgres + Redis)
 
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL; add SESSION_SECRET (see "Session secret")
 # build data/olist.db first (see "Get the data"), then:
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
@@ -87,7 +100,8 @@ The seed script creates the demo accounts `alice`, `bob` and `carol` and prints 
 - App: http://localhost:8501
 - Traces: http://localhost:6006 (stored in the `phoenix_storage` volume)
 - Qdrant memory starts empty and persists in the `qdrant_storage` volume.
-- Accounts live in Postgres, in the `postgres_storage` volume. Choose `POSTGRES_PASSWORD` before the first start: Postgres sets it only when it creates the volume. Use letters, digits, `-` and `_` only, since it also goes into `DATABASE_URL`.
+- Accounts and conversations live in Postgres, in the `postgres_storage` volume. Choose `POSTGRES_PASSWORD` before the first start: Postgres sets it only when it creates the volume. Use letters, digits, `-` and `_` only, since it also goes into `DATABASE_URL`.
+- Usage counters, sign-in rate limits and session keys live in Redis. They are all short-lived, so nothing there needs backing up.
 - If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
 - The app image is about 3.5 GB. It installs the CPU-only build of PyTorch, since the container uses no GPU (the default CUDA build made it 11 GB).
 
@@ -95,11 +109,11 @@ Stop with `docker compose down`. Don't add `-v`, because it deletes the volumes 
 
 Each rebuild leaves its build cache behind, which can grow to tens of GB. `docker builder prune -f` and `docker image prune -f` free it and keep the volumes.
 
-Phoenix and Qdrant run without authentication, and Postgres is published on port 5432, so don't expose ports 6006, 4317, 6333 or 5432 publicly.
+Phoenix, Qdrant and Redis run without authentication, and Postgres is published on port 5432, so don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly.
 
 ### Option B: Local with uv
 
-**Prerequisites:** Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for Qdrant, Phoenix and Postgres), a [Groq](https://console.groq.com/) API key (or a reachable Ollama server), and about 10 GB of free disk space (the first install downloads several GB, mainly PyTorch).
+**Prerequisites:** Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for Qdrant, Phoenix, Postgres and Redis), a [Groq](https://console.groq.com/) API key (or a reachable Ollama server), and about 10 GB of free disk space (the first install downloads several GB, mainly PyTorch).
 
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
@@ -111,19 +125,19 @@ uv pip install -e .            # the app: the opscompanion package plus requirem
 # uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
 
 # 2. Configure
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL; add SESSION_SECRET (see "Session secret")
 
-# 3. Start Qdrant, Phoenix and Postgres (memory, tracing, accounts)
-docker compose up -d qdrant phoenix postgres
+# 3. Start Qdrant, Phoenix, Postgres and Redis (memory, tracing, accounts and conversations, limits and sessions)
+docker compose up -d qdrant phoenix postgres redis
 
 # 4. Create the demo accounts (wait until Postgres shows as healthy in docker compose ps)
 uv run python scripts/seed_users.py
 
 # 5. Build the database (see "Get the data"), then run
-uv run streamlit run app.py
+uv run streamlit run server.py
 ```
 
-Open http://localhost:8501 and sign in with a demo account. Run it from the project root so the `opscompanion` and `ui` packages resolve, and restart Streamlit after editing files in `ui/` (the file watcher is off).
+It prints `OpsCompanion: open http://localhost:8501`; open that and sign in with a demo account. `server.py` runs `app.py` and also serves the two small routes that set and clear the session cookie. `uv run streamlit run app.py` still works, but without staying signed in. `REDIS_URL` in `.env` already points at the Redis started in step 3. Run it from the project root so the `opscompanion` and `ui` packages resolve, and restart Streamlit after editing files in `ui/` (the file watcher is off).
 
 ### Tests
 
@@ -132,7 +146,7 @@ uv pip install -e ".[test]"
 uv run pytest
 ```
 
-The consistency and category-resolution tests need `data/olist.db`; they are skipped if the file is missing. The account tests need Postgres (`DATABASE_URL`) and are skipped without it; each run uses its own throwaway schema. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push, with Postgres and Qdrant services, and fails if the account tests can't reach Postgres.
+The consistency and category-resolution tests need `data/olist.db`; they are skipped if the file is missing. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
 
 ### Troubleshooting
 
@@ -143,8 +157,12 @@ The consistency and category-resolution tests need `data/olist.db`; they are ski
 | "Sign-in is unavailable" | Postgres isn't reachable: check it's healthy (`docker compose ps`) and that `DATABASE_URL` in `.env` uses the same password as `POSTGRES_PASSWORD` |
 | Changed `POSTGRES_PASSWORD` and now sign-in is unavailable | Postgres keeps the password it was created with; set the old one back, or change it inside Postgres with `ALTER USER opscompanion PASSWORD '…'` |
 | Seed script: "server closed the connection unexpectedly" | Postgres was still starting; wait until it's healthy and run it again |
+| "New questions are paused" | Redis isn't reachable, so usage can't be checked: check it's healthy (`docker compose ps`) and `REDIS_URL` in `.env` |
+| "You've reached the limit …" or "You've used today's …" | A usage limit (see [Cost control](#-cost-control)): wait, raise it in `.env` and restart, or reset the counters |
+| Signed out on every reload | `SESSION_SECRET` is missing or shorter than 32 characters, the app was started with `app.py` instead of `server.py`, or Redis is down |
+| Import or config errors right after adding a line to `.env` | The line was glued onto the last one (`…=180SESSION_SECRET=…`) because `.env` had no final newline; split it |
 | Data tab empty, or "unable to open database file" | `data/olist.db` is missing; build it first |
-| Port already in use | Stop the other copy (Docker and local both use 8501, 6333, 6006, 4317, 5432) |
+| Port already in use (`server.py` exits with "address already in use") | Stop the other copy (Docker and local both use 8501, 6333, 6006, 4317, 5432, 6379), or run on another port with `--server.port 8502` |
 | Answers take about a minute | Groq's free tier rate-limits; wait or use Ollama |
 | Changes in `ui/` not showing | Restart Streamlit |
 | Code changes not showing in Docker | Rebuild: `docker compose up -d --build opscompanion` |
@@ -159,9 +177,9 @@ The consistency and category-resolution tests need `data/olist.db`; they are ski
 
 ```mermaid
 flowchart LR
-    U([User]) --> UI["app.py + ui/<br/>Streamlit"]
-    UI --> AG["agent.py"]
-    AG --> G["graph.py<br/>LangGraph<br/>agent_node ↔ tool_node"]
+    U([User]) --> UI["server.py + app.py + ui/<br/>Streamlit"]
+    UI --> G["graph.py<br/>LangGraph<br/>agent_node ↔ tool_node"]
+    CLI["agent.py<br/>CLI"] --> G
 
     subgraph CORE["opscompanion package"]
         G
@@ -172,6 +190,11 @@ flowchart LR
         GR["guardrails/<br/>verify_response,<br/>contracts"]
         OB["observability.py"]
         SET["settings.py<br/>switches"]
+        TC["tool_cache.py<br/>(TOOL_CACHE)"]
+        ACC["accounts.py<br/>sign-in"]
+        SES["sessions.py<br/>stay signed in"]
+        TH["threads.py<br/>conversations"]
+        LIM["limits.py<br/>usage and sign-in limits"]
     end
 
     subgraph CFG["config and templates"]
@@ -186,11 +209,15 @@ flowchart LR
         DB[("SQLite<br/>data/olist.db")]
         QD[("Qdrant<br/>memory")]
         PX[("Phoenix<br/>traces")]
+        PG[("Postgres<br/>accounts, conversations")]
+        RD[("Redis<br/>limits, sessions, cache")]
     end
 
     G --> P
     G --> L
-    G --> TL
+    G --> TC
+    TC --> TL
+    TC -.-> RD
     G --> GR
     G -.-> OB
     SET -.-> G
@@ -204,6 +231,15 @@ flowchart LR
     REG --> P
     RULES --> P
     RULES --> GR
+    UI --> ACC
+    UI --> SES
+    UI --> TH
+    UI --> LIM
+    ACC --> PG
+    TH --> PG
+    G -. checkpoints .-> PG
+    SES --> RD
+    LIM --> RD
 ```
 
 **How a question is answered** (one user turn; guardrails are shaded, and the repair retry happens at most once per turn)
@@ -251,12 +287,15 @@ Two separate limits keep a turn bounded:
 **Where the code lives**
 
 ```
-opscompanion/        the package: graph, db, memory_store, observability, paths, settings
+opscompanion/        the package: graph, db, memory_store, observability, paths, settings,
+                     accounts, threads, sessions, limits, tool_cache
   llm/               backend choice and rate limiting
   prompting/         system prompt and context window
   guardrails/        response checks and tool contracts
   tools/             tool definitions and registry
-agent.py, app.py     entry points
+server.py            app entry point: app.py plus the session-cookie routes
+app.py, ui/          the Streamlit app
+agent.py             command-line chat (one local user; questions and answers only between turns)
 config/              tool registry and tool contracts (YAML)
 templates/           what is rendered into the prompt (system_prompt.j2)
 eval/                evaluation harness, results and sql.py (DuckDB queries over every sweep)
@@ -272,11 +311,71 @@ docs/                screenshots
 
 ---
 
+## 👥 Multi-user and isolation
+
+The app is built to show that several users can share it without any information passing between them. Each account has a random tenant ID, and every place that stores or shows user data is scoped by it.
+
+```mermaid
+flowchart TD
+    S(["Sign-in, or a restored session cookie"]) --> T["The account's tenant ID<br/>(a random GUID, never the user name)"]
+    T --> CV["use_tenant: set for the request<br/>and copied into the worker thread"]
+    CV --> M["Memory: Qdrant filter on tenant_id<br/>on every read and write"]
+    CV --> C["Conversations: owner check<br/>on every thread operation"]
+    CV --> B["Usage budgets:<br/>Redis counters per tenant"]
+    CV --> TR["Traces: user.id = tenant ID,<br/>session.id = conversation"]
+    CV -.-> X{"No tenant set?"}
+    X -->|"memory or conversations"| R["TenantRequired is raised:<br/>never a fallback to all users"]
+```
+
+| What | Where | How it's kept apart | Tested in |
+|---|---|---|---|
+| Accounts | Postgres (`app_users`) | Argon2id password hashes and a random tenant ID per account. Five failed sign-ins lock a user ID for five minutes, counted the same way for IDs that don't exist, and an unknown ID is checked against a dummy hash, so neither the reply nor its timing shows which accounts exist | `test_accounts.py` |
+| Long-term memory | Qdrant, one collection | Every point carries `tenant_id`, and every read and write filters on it (a tenant payload index). Without a tenant the store raises instead of searching everyone's memory | `test_tenant_isolation.py`, down to a full agent run in which neither user's memories reach the other's model input |
+| Conversations | Postgres: LangGraph checkpointer and `app_threads` | One LangGraph thread per conversation, owned by one tenant. Every operation checks the owner, and "not found" and "not yours" give the same error | `test_threads.py` |
+| Usage budgets | Redis | Counters keyed by tenant | `test_limits.py` |
+| Staying signed in | Browser cookie, Redis allowlist | A token is restored only to its own tenant, only while it is on the allowlist, and only if the account is still enabled | `test_sessions.py` |
+| Traces | Phoenix | `user.id` is the tenant ID (not the user name) and `session.id` the conversation | `test_threads.py` |
+| Tool-result cache | Redis | Holds only data-tool results over the shared, read-only Olist database, which don't depend on who asked; memory tools are never cached | `test_tool_cache.py` |
+
+**Conversations.** Each conversation is one LangGraph thread in the Postgres checkpointer, so the full tool history (calls and results) carries over between turns, as in the eval. A turn runs from the conversation's last recorded checkpoint and is recorded only when it finishes, so a stopped or failed turn never becomes part of the conversation, and editing an earlier question forks from the turn before it. When the user switches conversation or signs out, the part not yet summarised is summarised in the background into that user's long-term memory.
+
+**Staying signed in.** After sign-in the browser gets an HttpOnly cookie (`SameSite=Lax`, and `Secure` behind https) holding a signed token (JWT, HS256) with the tenant, the user ID, a random token ID and an 8-hour expiry (`SESSION_HOURS`). JavaScript on the page can't read it, and it never appears in a URL: the page swaps a single-use code, valid for 30 seconds, for the cookie. Redis keeps only the allowlist of token IDs and their tenants, so signing out deletes the entry and the old cookie stops working even if replayed. A reload restores the session only if the signature, expiry, allowlist entry and account all check out; if Redis is down, no session is restored and users sign in again. The secret (`SESSION_SECRET`) lives only in `.env`, and Postgres holds nothing about sessions.
+
+**Eval check.** With memory requiring a tenant, the ten memory questions (q09, q10, q21, q24, q31, q36, q38, q41, q42, q43) were rerun twice per mode (`EVAL_LABEL=tenant`): 20/20 with thinking off and 20/20 with it on, the same as `fit`'s first two runs. The eval uses its own fixed tenant ID and its own collection.
+
+**Not isolated:** Phoenix is an admin view and shows every user's traces, and the command-line chat (`agent.py`) is a single local user with its own fixed tenant ID.
+
+---
+
+## 💰 Cost control
+
+All accounts share one Groq organization, and Groq's limits apply per organization: on the free tier, `gpt-oss-20b` allows 30 requests and 8,000 tokens per minute, and 1,000 requests and 200,000 tokens per day (Groq's rate-limit page, 9 December 2026). Without limits per account, one user or one script could spend the day's budget for everyone. Redis does four jobs here, and for each one the behaviour when Redis is down was chosen deliberately:
+
+| Job | Default | If Redis is down |
+|---|---|---|
+| Usage limits per account | 1 question per minute and 15 per day; 4,000 model tokens per minute and 30,000 per day | **Fail closed:** new questions are paused, so no model spend goes uncounted |
+| Sign-in rate limits | 10 failures per user ID per 60 minutes and 20 per client IP per 15 minutes, on top of the Postgres lockout | **Fail open:** sign-in still works, and the Postgres lockout still applies |
+| Staying signed in | 8-hour sessions, allowlisted in Redis | **Fail closed:** users sign in again |
+| Tool-result cache | off (`TOOL_CACHE`) | **Fail open:** tools run as usual |
+
+**How the usage limits work.** A question is admitted only if every counter for that account still has room. Admitting it counts it; a refused question isn't counted. Tokens are counted after each model call, from the usage the call reports, including the summary written when the user leaves a conversation, so one long question can take a token counter past its limit; the next question then waits. Windows are fixed: each calendar minute, and each day until 00:00 UTC. The defaults are deliberately tight for a demo: six accounts using their full 30,000 tokens a day fit inside the organization's 200,000, and two at the per-minute limit fill its 8,000. In one browser tab the chat input is disabled while an answer runs, so the per-minute question limit mainly guards against several tabs or scripts; the daily and token limits are the main cost control. All four are `.env` settings (`USAGE_QUESTIONS_PER_MINUTE`, `USAGE_QUESTIONS_PER_DAY`, `USAGE_TOKENS_PER_MINUTE`, `USAGE_TOKENS_PER_DAY`; 0 means no limit); restart the app after changing them.
+
+```bash
+docker compose exec redis redis-cli --scan --pattern 'oc:usage:*'                                   # current counters
+docker compose exec redis sh -c "redis-cli --scan --pattern 'oc:usage:*' | xargs -r redis-cli del"  # reset them
+```
+
+**The cache saves time, not tokens.** With `TOOL_CACHE=1`, results of the five data tools are kept for an hour (`TOOL_CACHE_TTL_SECONDS`), keyed by the tool, its arguments and the database file's size and modification time, so a rebuilt database starts afresh. Only the default Olist database is cached, and errors never are. The model sees exactly the same result either way, so a hit saves the SQL query's time, not model tokens. Each hit appears in Phoenix as its own tool span (`cache.hit`, `cache.saved_ms`), and `uv run python -m opscompanion.tool_cache` prints hits, misses, hit rate and seconds saved. It is off by default until its hit rate in real use is known.
+
+**Cost per user and per conversation.** Phoenix prices each model call from its token counts with its built-in pricing table (`gpt-oss-20b` at $0.07 per million input tokens and $0.30 per million output; Groq lists $0.075 and $0.30). Since app traces carry `user.id` and `session.id`, the cost of each account and each conversation can be read in Phoenix. The free tier bills nothing, so the figure is what the same use would cost on Groq's paid tier; calls to Ollama have no price.
+
+---
+
 ## 📊 Evaluation
 
 ### Evaluation v2 (current)
 
-**Method.** 43 questions × 2 reasoning modes × 5 repeats = **430 runs per configuration** on self-hosted Ollama (`gpt-oss:20b`). The questions cover 11 single-tool, 11 compound multi-tool, 10 memory follow-up, 2 five-turn long conversations, 2 fifteen-turn long threads, 2 seven-turn fact updates, 2 fact updates followed by a new conversation, and 3 out-of-domain cases. As in the app, the full tool history (calls and results) is passed between turns, with an Ollama context of 16,384 tokens. A turn marked as a new session clears that history but keeps memory. Every run starts with an empty, isolated memory collection. Each sweep saves its question set, the ground truth it was graded against, and a config file with every switch and its lineage: code commit, whether the tracked files had uncommitted changes, a fingerprint of the database, and the backend and model.
+**Method.** 43 questions × 2 reasoning modes × 5 repeats = **430 runs per configuration** on self-hosted Ollama (`gpt-oss:20b`). The questions cover 11 single-tool, 11 compound multi-tool, 10 memory follow-up, 2 five-turn long conversations, 2 fifteen-turn long threads, 2 seven-turn fact updates, 2 fact updates followed by a new conversation, and 3 out-of-domain cases. As in the app, where each conversation's history is kept in the Postgres checkpointer, the full tool history (calls and results) is passed between turns, with an Ollama context of 16,384 tokens. A turn marked as a new session clears that history but keeps memory. Every run starts with an empty, isolated memory collection. Each sweep saves its question set, the ground truth it was graded against, and a config file with every switch and its lineage: code commit, whether the tracked files had uncommitted changes, a fingerprint of the database, and the backend and model.
 
 The eval changed on 7 December: before then (sweeps up to `idpass`) it ran 39 questions and passed only the questions and answers between turns, with an 8k context. Results from the two versions are not directly comparable, so they are reported in separate tables below.
 
@@ -506,11 +605,12 @@ A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thi
 | `REFERENCE_QUERY` | on | memory search | Also searches with each "my/our …" phrase in the question |
 | `RECENCY_TIEBREAK` | off | memory search | Milliseconds when two memories were saved in the same second |
 | `TOOL_RESULT_FIT` | on | tool results | Cap 2,500 instead of 1,500 characters; a cut result says to use the rows shown instead of asking for another call |
+| `TOOL_CACHE` | off | tool results | Data-tool results cached in Redis for an hour; saves SQL time, not tokens (see [Cost control](#-cost-control)) |
 | `HYBRID_MEMORY` | off | memory search | Exact-ID match before similarity search |
 | `STOCK_DESC_V2` | off | tool description + prompt | "Sales velocity" wording for `check_stock_risk` |
 | `EVAL_FULL_HISTORY` | on | eval only | Pass full tool calls and results between turns, as the app does |
 
-**How to toggle a switch.** Set an environment variable of the same name to `1` (on) or `0` (off): in `.env` for the app and Docker, or on the command line for one run (`CATEGORY_PASSTHROUGH=0 uv run streamlit run app.py`, `TOOL_RESULT_FIT=1 EVAL_LABEL=fit uv run python eval/run_eval_v2.py both 5`). A variable set in the shell wins over `.env`, and anything unset uses the default in `settings.py`. Set switches before starting: `MEMORY_FIRST`, `GUARDRAIL_REPAIR` and `CONTEXT_MGMT` are read once when the graph loads, and the prompt switches (`CONTEXT_ACK`, `MEMORY_RECENCY`, `STOCK_DESC_V2`) are built into the system prompt at startup, so restart the app after changing them. Every eval run records the value of every switch in its `.config.json`.
+**How to toggle a switch.** Set an environment variable of the same name to `1` (on) or `0` (off): in `.env` for the app and Docker, or on the command line for one run (`CATEGORY_PASSTHROUGH=0 uv run streamlit run server.py`, `TOOL_RESULT_FIT=1 EVAL_LABEL=fit uv run python eval/run_eval_v2.py both 5`). A variable set in the shell wins over `.env`, and anything unset uses the default in `settings.py`. Set switches before starting: `MEMORY_FIRST`, `GUARDRAIL_REPAIR` and `CONTEXT_MGMT` are read once when the graph loads, and the prompt switches (`CONTEXT_ACK`, `MEMORY_RECENCY`, `STOCK_DESC_V2`) are built into the system prompt at startup, so restart the app after changing them. Every eval run records the value of every switch in its `.config.json`.
 
 **How the switches interact**
 
@@ -641,9 +741,12 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - **⏳ LLM calls have a hard timeout** (`LLM_CALL_HARD_TIMEOUT`, 180 s by default). A timed-out call's thread is abandoned, not killed, so it may keep running in the background until the request returns.
 - **🛑 Stop cannot interrupt an in-flight LLM call.** The UI frees immediately and the agent halts before its next step, but the current call finishes in the background and may still use tokens.
 - **🧠 Memory is not rolled back on edit.** Editing an earlier question reruns from that point, but anything already saved to long-term memory stays.
-- **💬 Conversations aren't stored yet.** Accounts and long-term memory are separated per user (every memory carries its owner's random tenant ID, and every read and write is filtered by it), but the current conversation lives only in the browser session: it is lost on refresh or sign-out, and only questions and final answers are kept between turns. Storing conversations per user in Postgres is in progress (see Roadmap).
-- **🔓 No content-safety guardrails or usage limits.** A deliberate scope decision for a read-only demo; **must be addressed before any public deployment.**
-- **🔓 Phoenix and Qdrant run without authentication, and Postgres is published on port 5432.** Don't expose ports 6006, 4317, 6333 or 5432 publicly. Phoenix is an admin view: it shows every user's traces.
+- **💬 A conversation left by closing the tab isn't summarised.** The summary into long-term memory is written when the user switches conversation or signs out. Deleting a conversation doesn't remove what was already saved to memory.
+- **⏱️ Usage limits use fixed windows.** A burst across the edge of a minute can use up to twice the per-minute limit, and tokens are counted after each model call, so one question can overshoot a token limit before the next one is refused.
+- **🌐 The per-IP sign-in limit may see one IP.** Behind Docker's published port, every client can appear with the same address, so the per-IP limit then counts all clients together. The per-user-ID limit and the Postgres lockout still apply.
+- **🧱 Redis is a single point for limits and sessions.** If it's down, new questions pause and users must sign in again (by design, see [Cost control](#-cost-control)).
+- **🔓 No content-safety guardrails.** A deliberate scope decision for a read-only demo; **must be addressed before any public deployment.**
+- **🔓 Phoenix, Qdrant and Redis run without authentication, and Postgres is published on port 5432.** Don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view: it shows every user's traces.
 - **🔭 Tracing uses `SimpleSpanProcessor`** (synchronous export): fine for a demo, not for production.
 
 **Evaluation**
@@ -688,17 +791,20 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Phoenix Datasets and Experiments: the question set as a versioned dataset, each sweep as an experiment, built from stored results
 - Accounts and sign-in: Argon2 password hashes, a random tenant ID per account, and a lockout with a countdown that works the same for made-up user IDs, so it doesn't reveal which accounts exist
 - Long-term memory separated per account (Qdrant payload filter on the tenant ID, required on every read and write), with isolation tests down to a full agent run
+- Tenant eval check: with tenant-scoped memory the memory questions pass 20/20 in both modes, as before
+- Conversations stored per user in Postgres (LangGraph checkpointer), with full tool history like the eval, a list of past conversations, an owner check on every one, and a summary into long-term memory on leaving
+- `user.id` (tenant ID) and `session.id` (conversation) on app traces
+- Usage limits per account, sign-in rate limits per user ID and IP, and a tool-result cache (Redis), each failing closed or open by design
+- Staying signed in: a signed token in an HttpOnly cookie, allowlisted in Redis and revoked on sign-out
+- Cost per user and per conversation in Phoenix (the paid-tier equivalent for Groq)
 
 **Next**
-- Conversations stored per user in Postgres (LangGraph checkpointer), with full tool history like the eval, a list of past conversations, and an owner check on every one
-- `user.id` and `session.id` on app traces
 - Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 - Clear old tool results but keep a stub of each call, and make tools return smaller results
 
-**Before multi-user use**
+**Before public use**
 - Content-safety pass and adversarial red-teaming
 - User feedback as session annotations
-- Usage limits per user, login rate limiting per client, and a tool-result cache (Redis)
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
@@ -706,4 +812,5 @@ Two earlier findings (Groq, `qwen3.6-27b`; not reproducible because the model ha
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
 - Numeric grounding as a runtime check (dataset-independent): would flag figures that appear in no tool result, like two of the slips in the `fit` judge check
 - Judge calibration against hand-labelled answers
-- Cost per request for the Groq backend (model pricing in Phoenix)
+- Summarise conversations left by closing the tab (for example at the next sign-in)
+- Sign-in through an identity provider (OAuth/OIDC), each identity mapped to an account with its own tenant ID
