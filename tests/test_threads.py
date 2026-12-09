@@ -321,3 +321,67 @@ def test_summary_covers_each_new_part_once(store, worker, as_a):
     _turn(store, worker, tid, "Risk for perfumaria?")
     assert store.summarize(tid, summarizer) is True
     assert _questions(calls[-1][0]) == ["Risk for perfumaria?"]  # only the new turn
+
+
+# ---------- Phoenix ids: user.id = tenant GUID, session.id = thread id ----------
+@pytest.fixture
+def spans():
+    """The LangChain instrumentor (as setup_tracing installs it) writing to memory."""
+    from openinference.instrumentation.langchain import LangChainInstrumentor
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    instrumentor = LangChainInstrumentor()
+    instrumentor.instrument(tracer_provider=provider)
+    yield exporter
+    instrumentor.uninstrument()
+
+
+def _ids(span):
+    return span.attributes.get("user.id"), span.attributes.get("session.id")
+
+
+def test_turn_spans_carry_the_tenant_and_the_conversation(store, worker, spans):
+    with tenant_scope(TENANT_A):
+        tid_a = _conversation(store, worker, "Risk for beleza_saude?", "Risk for brinquedos?")
+    with tenant_scope(TENANT_B):
+        tid_b = _conversation(store, worker, "Risk for perfumaria?")
+
+    got = spans.get_finished_spans()
+    names = {s.name for s in got}
+    assert {"agent", "tools", "_fake_stock_risk"} <= names  # nodes run in LangGraph's executor
+    traces = {}
+    for s in got:
+        traces.setdefault(s.context.trace_id, set()).add(_ids(s))
+    # Every span of every turn has exactly its own tenant and conversation: three turns,
+    # three traces, and no span of B's turn carries A's ids or the other way round.
+    assert sorted(traces.values(), key=str) == sorted(
+        [{(TENANT_A, tid_a)}, {(TENANT_A, tid_a)}, {(TENANT_B, tid_b)}], key=str)
+
+
+def test_summary_span_carries_the_tenant_and_the_conversation(store, worker, spans, as_a):
+    from langchain_core.runnables import RunnableLambda
+
+    def summarizer(messages, session_id):  # a traced model call, as close_session makes
+        RunnableLambda(lambda _: "NONE", name="summary").invoke(messages)
+
+    tid = _conversation(store, worker, "Risk for beleza_saude?")
+    spans.clear()
+    threads.summarize_in_background(store, tid, summarizer).join(timeout=30)
+    (summary,) = spans.get_finished_spans()
+    assert summary.name == "summary" and _ids(summary) == (TENANT_A, tid)
+
+
+def test_no_ids_outside_a_run(spans):
+    from langchain_core.runnables import RunnableLambda
+    from opscompanion.observability import trace_ids
+
+    with trace_ids(user_id=TENANT_A, session_id=None):
+        RunnableLambda(lambda x: x, name="inside").invoke(1)
+    RunnableLambda(lambda x: x, name="after").invoke(1)
+    inside, after = spans.get_finished_spans()
+    assert _ids(inside) == (TENANT_A, None)  # empty values are left off
+    assert _ids(after) == (None, None)       # nothing leaks past the block
