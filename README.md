@@ -192,13 +192,12 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 ## Roadmap
 
-**Next** (in priority order; the first four need no GPU)
-1. Tool output contracts: a pydantic model per tool for its fields, which of them may be null, and the exact "no data" and "error" replies, checked in CI on a small fixture database (which also lets the tool-consistency test run in CI)
-2. A snapshot test of the tool schema the model sees (names, descriptions, arguments), so any change to it is deliberate and triggers a sweep
-3. Runtime checks, log-only, as Phoenix span attributes: tool results against their contracts, and numbers in answers against the tool results (numeric grounding: would flag figures that appear in no tool result, like two of the slips in the `fit` judge check)
-4. Circuit breaker for Redis: skip it for a short cooldown after a timeout, with the same fail-closed and fail-open outcomes but without a 2 s wait on every request
-5. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-6. Clear old tool results but keep a stub of each call, and make tools return smaller results
+**Next** (in priority order; the first three need no GPU)
+1. A snapshot test of the tool schema the model sees (names, descriptions, arguments), so any change to it is deliberate and triggers a sweep
+2. Runtime checks, log-only, as Phoenix span attributes: tool results against their contracts, and numbers in answers against the tool results (numeric grounding: would flag figures that appear in no tool result, like two of the slips in the `fit` judge check)
+3. Circuit breaker for Redis: skip it for a short cooldown after a timeout, with the same fail-closed and fail-open outcomes but without a 2 s wait on every request
+4. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
+5. Clear old tool results but keep a stub of each call, and make tools return smaller results
 
 **Before public use**
 - Content-safety pass and adversarial red-teaming

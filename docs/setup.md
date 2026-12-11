@@ -86,7 +86,7 @@ uv pip install -e ".[test]"
 uv run pytest
 ```
 
-The consistency and category-resolution tests need `data/olist.db`; they are skipped if the file is missing. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
+The tool-contract, consistency and category-resolution tests run on a small test database the tests build (`tests/olist_fixture.py`), and again on `data/olist.db` when it exists; only those real-data runs are skipped without it. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
 
 ## Troubleshooting
 

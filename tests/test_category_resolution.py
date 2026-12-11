@@ -1,6 +1,8 @@
-import os, pytest
-pytestmark = pytest.mark.skipif(not os.path.exists("data/olist.db"), reason="needs data/olist.db")
+import pytest
 from opscompanion.tools.tools import _resolve_category
+
+# Runs on the test database (always, so in CI) and on data/olist.db when it exists.
+pytestmark = pytest.mark.usefixtures("olist_db")
 
 @pytest.mark.parametrize("name", ["beleza_saude", "belezasaude", "Beleza Saude", "BELEZA_SAUDE"])
 def test_variants_resolve(name):
