@@ -182,7 +182,7 @@ Method, every sweep, findings, switches and how to reproduce: **[docs/evaluation
 
 - **No content-safety guardrails.** A deliberate scope decision for a read-only demo; must be addressed before any public deployment.
 - **Phoenix, Qdrant and Redis run without authentication**, and Postgres is published on port 5432: don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view and shows every user's traces.
-- **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns).
+- **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
 - **The judge is not calibrated** against human labels, and results can shift between sessions with identical code, so each switch is compared with a baseline run straight before it.
 
@@ -192,11 +192,10 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 ## Roadmap
 
-**Next** (in priority order; the first two need no GPU)
-1. Runtime checks, log-only, as Phoenix span attributes: tool results against their contracts, and numbers in answers against the tool results (numeric grounding: would flag figures that appear in no tool result, like two of the slips in the `fit` judge check)
-2. Circuit breaker for Redis: skip it for a short cooldown after a timeout, with the same fail-closed and fail-open outcomes but without a 2 s wait on every request
-3. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-4. Clear old tool results but keep a stub of each call, and make tools return smaller results
+**Next** (in priority order; the first needs no GPU)
+1. Circuit breaker for Redis: skip it for a short cooldown after a timeout, with the same fail-closed and fail-open outcomes but without a 2 s wait on every request
+2. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
+3. Clear old tool results but keep a stub of each call, and make tools return smaller results
 
 **Before public use**
 - Content-safety pass and adversarial red-teaming

@@ -32,6 +32,7 @@ from opscompanion.tools.tools import (
 from opscompanion.prompting.prompts import SYSTEM_PROMPT
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from opscompanion.guardrails.guardrails import verify_response, log_verification
+from opscompanion.guardrails import runtime_checks
 from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
 from opscompanion.llm.circuit_breaker import CircuitBreaker, is_backend_failure
@@ -414,6 +415,10 @@ def agent_node(state: AgentState):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
 
+    if not getattr(response, "tool_calls", None):   # final answer: log-only numeric grounding
+        runtime_checks.record_grounding(str(response.content), tool_refs,
+                                        _last_question(state["messages"]))
+
     return {"messages": [response], "tool_refs": tool_refs, "reorder_retry_done": repair_done,
             "repair_requested": repaired_from}
 
@@ -446,6 +451,7 @@ def tool_node(state: AgentState):
         print(f"[tool_node] result: {str(output)[:200]}")
 
         output_str = _truncate_tool_content(str(output))
+        runtime_checks.record_contract(tc["name"], ref_id, output_str)   # log only
 
         tool_refs[ref_id] = {
             "tool_name": tc["name"],
