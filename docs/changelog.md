@@ -18,7 +18,6 @@ What has been built so far, oldest first. What's next is in the [README roadmap]
 - `pyproject.toml`: the package installs with `uv pip install -e .`, and scripts no longer adjust `sys.path`
 - False and missing saves repaired (`SAVE_REPAIR`, on by default)
 - Memory search with "my/our …" phrases (`REFERENCE_QUERY`, on by default)
-- Ollama → Groq fallback with a circuit breaker (`MODEL_FALLBACK`, on by default; always off in evals)
 - Switches compared with a baseline run straight before them, after results drifted within a day
 - Guardrail spans marked as errors only if the problem remains after the repair retry (`evaluator.repaired` lists what the retry fixed)
 - CI installs the package as the Quick start does (`uv pip install -e .`)
@@ -38,3 +37,5 @@ What has been built so far, oldest first. What's next is in the [README roadmap]
 - Usage limits per account, sign-in rate limits per user ID and IP, and a tool-result cache (Redis), each failing closed or open by design
 - Staying signed in: a signed token in an HttpOnly cookie, allowlisted in Redis and revoked on sign-out
 - Cost per user and per conversation in Phoenix (the paid-tier equivalent for Groq)
+- Ollama → Groq fallback with a circuit breaker (`MODEL_FALLBACK`, on by default; always off in evals)
+- Tool output contracts: a strict pydantic model per data tool, checked in CI on a test database with awkward rows; the consistency and category tests now run in CI too

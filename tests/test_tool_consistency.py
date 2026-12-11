@@ -1,11 +1,11 @@
-import json, os, pytest
-pytestmark = pytest.mark.skipif(not os.path.exists("data/olist.db"),
-                                reason="needs the Olist database")
+import json
 
-def test_tools_agree_on_shared_figures():
+
+def test_tools_agree_on_shared_figures(olist_db):
+    """Runs on the test database (always, so in CI) and on data/olist.db when it exists."""
     from opscompanion.tools.tools import get_delivery_performance, analyze_supplier_quality
     rows = json.loads(get_delivery_performance.invoke({"seller_id": "", "state": "SP"}))
-    assert rows, "no SP sellers returned"
+    assert rows and isinstance(rows, list), "no SP sellers returned"
     for a in rows[:5]:
         b = json.loads(analyze_supplier_quality.invoke(
             {"min_orders": 1, "top_n": 5, "seller_id": a["seller_id"], "state": ""}))
