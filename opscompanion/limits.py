@@ -14,6 +14,12 @@ or not the account exists, so the limit says nothing about which accounts do.
 If Redis can't be reached, sign-in is allowed (fail open: the Postgres lockout
 still applies).
 
+A circuit breaker sits in front of Redis (REDIS_BREAKER_COOLDOWN, default 30 s;
+0 turns it off). After a timeout or connection error, every Redis call fails at
+once for the cooldown with RedisSkipped, a redis.ConnectionError, so each caller
+returns its usual fail-closed or fail-open result without the 2 s wait of a hung
+Redis. After the cooldown a PING (0.5 s) decides whether Redis is back.
+
 Every limit is read from the environment at call time; 0 means no limit.
 """
 import contextlib
@@ -31,6 +37,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers.context import register_configure_hook
 
 from opscompanion.accounts import normalize_user_id
+from opscompanion.llm.circuit_breaker import CircuitBreaker
 
 log = logging.getLogger(__name__)
 
@@ -41,15 +48,76 @@ PAUSED = ("Usage limits can't be checked right now, so new questions are paused.
 _client = None
 
 
+class RedisSkipped(redis.ConnectionError):
+    """Raised instead of calling Redis while its circuit breaker is open."""
+
+
+def _probe() -> bool:
+    """Half-open check: Redis answers a PING within 0.5 s."""
+    try:
+        return bool(redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"),
+                                         socket_connect_timeout=0.5, socket_timeout=0.5,
+                                         retry=Retry(NoBackoff(), 0)).ping())
+    except redis.RedisError:
+        return False
+
+
+def _breaker_cooldown() -> float:
+    try:
+        return float(os.getenv("REDIS_BREAKER_COOLDOWN", "30"))
+    except ValueError:
+        return 30.0
+
+
+_breaker = CircuitBreaker(failures=1, cooldown=max(_breaker_cooldown(), 0.0),
+                          probe=_probe, label="redis")
+
+
+class _Guarded:
+    """Mixed into the pool's connection class: every command, Lua script and
+    pipeline passes through the breaker, so no caller changes."""
+
+    def send_packed_command(self, *args, **kwargs):
+        if not _breaker.allow_primary():
+            raise RedisSkipped(f"Redis skipped: circuit open for up to {_breaker.cooldown:g} s")
+        try:
+            return super().send_packed_command(*args, **kwargs)
+        except (redis.ConnectionError, redis.TimeoutError) as e:
+            if not isinstance(e, RedisSkipped):
+                _breaker.record_failure()
+            raise
+
+    def read_response(self, *args, **kwargs):
+        try:
+            response = super().read_response(*args, **kwargs)
+        except (redis.ConnectionError, redis.TimeoutError):
+            _breaker.record_failure()
+            raise
+        _breaker.record_success()
+        return response
+
+
+def guard(client: redis.Redis) -> redis.Redis:
+    """Put the breaker in front of a client's connections (before its first command)."""
+    pool = client.connection_pool
+    if not issubclass(pool.connection_class, _Guarded):
+        pool.connection_class = type(f"Guarded{pool.connection_class.__name__}",
+                                     (_Guarded, pool.connection_class), {})
+    return client
+
+
 def connect() -> redis.Redis:
     """The Redis client (one per process). Tests replace this seam. No retries: if
     Redis is down, a question is refused (or a sign-in allowed) at once, not after
-    seconds of backoff."""
+    seconds of backoff; a hung Redis costs one 2 s timeout, then the breaker
+    skips it."""
     global _client
     if _client is None:
         _client = redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"),
                                        socket_connect_timeout=2, socket_timeout=2,
                                        retry=Retry(NoBackoff(), 0), decode_responses=True)
+        if _breaker_cooldown() > 0:
+            guard(_client)
     return _client
 
 
