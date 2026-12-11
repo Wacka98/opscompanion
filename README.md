@@ -39,7 +39,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Accounts and stored conversations.** Sign in, reopen, rename or delete past conversations, and stay signed in across reloads for 8 hours.
 - **Live progress, Stop and Edit.** Watch each tool call as it runs, cancel an answer, or edit an earlier question and rerun from there.
 - **Tool trace and Data tab.** See the exact arguments and results of every tool call, and browse the tables behind them.
-- **Dual backend with auto-failover.** Self-hosted Ollama when reachable, otherwise Groq.
+- **Dual backend with a circuit breaker.** Self-hosted Ollama when reachable, otherwise Groq; if Ollama fails mid-session, calls move to Groq and go back once it answers again ([how](#-model-fallback-circuit-breaker)).
 
 **Platform**
 - **Observability.** Every request is a Phoenix trace with token counts, latency, cost, `user.id` and `session.id`.
@@ -100,6 +100,31 @@ flowchart LR
 ```
 
 How a question is answered, where the guardrails sit, and where the code lives: **[docs/architecture.md](docs/architecture.md)**.
+
+### 🔀 Model fallback (circuit breaker)
+
+If self-hosted Ollama goes down while the app is running, every call would otherwise wait for the 180 s timeout and fail. A circuit breaker in front of Ollama moves calls to Groq instead and tries Ollama again later:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Closed: calls go to Ollama" as Closed
+    state "Open: calls go to Groq" as Open
+    state "Half-open: one check of Ollama" as HalfOpen
+    [*] --> Closed
+    Closed --> Open: 2 failures in a row, or 1 with the host down
+    Open --> HalfOpen: after 120 s
+    HalfOpen --> Closed: Ollama answers
+    HalfOpen --> Open: no answer
+```
+
+| State | Where model calls go | When it changes |
+|---|---|---|
+| **Closed** (normal) | Ollama. A call that fails (timeout, connection error or server error) is re-run on Groq at once, so the question is still answered | 2 failures in a row, or 1 while the host refuses connections → **Open** |
+| **Open** | Straight to Groq; Ollama isn't tried, so there is no 180 s wait | After 120 s → **Half-open** |
+| **Half-open** | The next call first asks Ollama for its model list (3 s); calls arriving meanwhile use Groq | Ollama answers → **Closed**, and the next failure opens it again; no answer → **Open** for another 120 s |
+
+It applies only when the app chose Ollama at startup (`OPSCOMPANION_BACKEND=auto`) and a Groq key is set, and it is a switch (`MODEL_FALLBACK`, on by default). The evaluation scripts turn it off, so a sweep never mixes models. Fallback calls count against the shared Groq budget and each account's usage limits. Settings and details: **[docs/architecture.md](docs/architecture.md#how-a-question-is-answered)**.
 
 ---
 
