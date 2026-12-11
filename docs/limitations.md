@@ -39,7 +39,7 @@
 - **💬 A conversation left by closing the tab isn't summarised.** The summary into long-term memory is written when the user switches conversation or signs out. Deleting a conversation doesn't remove what was already saved to memory.
 - **⏱️ Usage limits use fixed windows.** A burst across the edge of a minute can use up to twice the per-minute limit, and tokens are counted after each model call, so one question can overshoot a token limit before the next one is refused.
 - **🌐 The per-IP sign-in limit may see one IP.** Behind Docker's published port, every client can appear with the same address, so the per-IP limit then counts all clients together. The per-user-ID limit and the Postgres lockout still apply.
-- **🧱 Redis is a single point for limits and sessions.** If it's down, new questions pause and users must sign in again (by design, see [Cost control](governance.md#-cost-control)).
+- **🧱 Redis is a single point for limits and sessions.** If it's down, new questions pause and users must sign in again (by design, see [Cost control](governance.md#-cost-control)). If it hangs instead, the first call waits its 2 s timeout, then a circuit breaker skips Redis for 30 s at a time.
 - **🔓 No content-safety guardrails.** A deliberate scope decision for a read-only demo; **must be addressed before any public deployment.**
 - **🔓 Phoenix, Qdrant and Redis run without authentication, and Postgres is published on port 5432.** Don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view: it shows every user's traces.
 - **🔭 Tracing uses `SimpleSpanProcessor`** (synchronous export): fine for a demo, not for production.

@@ -192,10 +192,9 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 ## Roadmap
 
-**Next** (in priority order; the first needs no GPU)
-1. Circuit breaker for Redis: skip it for a short cooldown after a timeout, with the same fail-closed and fail-open outcomes but without a 2 s wait on every request
-2. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-3. Clear old tool results but keep a stub of each call, and make tools return smaller results
+**Next** (in priority order; both need a GPU sweep)
+1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
+2. Clear old tool results but keep a stub of each call, and make tools return smaller results
 
 **Before public use**
 - Content-safety pass and adversarial red-teaming
