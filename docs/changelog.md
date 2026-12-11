@@ -39,3 +39,4 @@ What has been built so far, oldest first. What's next is in the [README roadmap]
 - Cost per user and per conversation in Phoenix (the paid-tier equivalent for Groq)
 - Ollama → Groq fallback with a circuit breaker (`MODEL_FALLBACK`, on by default; always off in evals)
 - Tool output contracts: a strict pydantic model per data tool, checked in CI on a test database with awkward rows; the consistency and category tests now run in CI too
+- Snapshot test of what the model is told (tool schema and system prompt), so any change to it is deliberate; the prompt's tool list now comes from the tool registry only
