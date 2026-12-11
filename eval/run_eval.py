@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
+os.environ["MODEL_FALLBACK"] = "0"   # a sweep never mixes models: no Ollama -> Groq fallback
 import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
 from opscompanion.graph import GRAPH, RECURSION_LIMIT

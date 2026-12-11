@@ -32,6 +32,7 @@
 ## App and deployment
 
 - **⏳ LLM calls have a hard timeout** (`LLM_CALL_HARD_TIMEOUT`, 180 s by default). A timed-out call's thread is abandoned, not killed, so it may keep running in the background until the request returns.
+- **🔀 The Ollama fallback still waits once.** The first call that times out on Ollama waits the full 180 s before it is re-run on Groq; if Ollama hangs while still accepting connections, the second one does too, and that question can pass the UI's 240 s wait (`UI_TIMEOUT`). The sidebar shows the backend chosen at startup, not the one answering (Phoenix shows it as `llm.backend`). If Ollama was down at startup, the app uses Groq until it is restarted.
 - **🛑 Stop cannot interrupt an in-flight LLM call.** The UI frees immediately and the agent halts before its next step, but the current call finishes in the background and may still use tokens.
 - **🧠 Memory is not rolled back on edit.** Editing an earlier question reruns from that point, but anything already saved to long-term memory stays.
 - **💬 A conversation left by closing the tab isn't summarised.** The summary into long-term memory is written when the user switches conversation or signs out. Deleting a conversation doesn't remove what was already saved to memory.

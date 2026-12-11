@@ -99,7 +99,7 @@ def store(monkeypatch):
     saver = threads.make_checkpointer(URL, options=options)
 
     calls = []
-    monkeypatch.setattr(graph_module, "build_llm", lambda thinking=False: _ScriptedLLM(calls))
+    monkeypatch.setattr(graph_module, "build_llm", lambda thinking=False, backend=None: _ScriptedLLM(calls))
     monkeypatch.setattr(graph_module, "BACKEND", "ollama")        # no Groq rate limiter
     monkeypatch.setattr(graph_module, "GUARDRAIL_REPAIR", False)
     monkeypatch.setattr(graph_module, "MEMORY_FIRST", False)      # no Qdrant needed

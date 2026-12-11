@@ -113,6 +113,7 @@ Two separate limits keep a turn bounded:
 - **One repair retry per turn.** Only the output guardrail's repair counts here; if several contracts are broken, their repair notes go into that one retry together.
 - **A step limit per turn** (`RECURSION_LIMIT`, 15 by default, in `graph.py`). Every run of `agent_node` (one model call) and every run of `tool_node` (one round of tool calls) is a step, so after the memory-first search a turn has room for about six rounds of tools before its answer. These are not retries: the model chooses each call. A turn that reaches the limit ends with `GraphRecursionError` and no answer.
 - Each model call also has a hard timeout (`LLM_CALL_HARD_TIMEOUT`, 180 s).
+- **Ollama → Groq fallback** (`MODEL_FALLBACK`, on by default; `llm/circuit_breaker.py`). When the app chose Ollama at startup in `auto` mode and a Groq key is set, a model call that fails on Ollama (timeout, connection error or HTTP 5xx) is re-run on Groq at once, so the question still gets an answer. Two failures in a row (`BREAKER_FAILURES`), or one while the host doesn't accept connections, open the breaker: every call then goes straight to Groq for 120 s (`BREAKER_COOLDOWN`). After that, one call checks Ollama's model list (3 s, `BREAKER_PROBE_TIMEOUT`); if it answers, calls go back to Ollama and the next failure opens the breaker again. State changes are logged, and each model call made with the fallback available has a `model.backend` span with `llm.backend`, `llm.fallback` and `breaker.state`. An explicit `OPSCOMPANION_BACKEND=ollama` or `groq` never falls back, and the eval scripts set `MODEL_FALLBACK=0`, so a sweep never mixes models. Fallback calls spend the shared Groq budget (see [Cost control](governance.md#-cost-control)).
 - **Tool results are capped** at 2,500 characters before the model sees them (`TOOL_RESULT_FIT`, on by default; 1,500 without it), so a top-10 result fits whole. A longer result is cut at a whole row, with a note to use the rows shown rather than call the tool again (see [Findings](evaluation.md#findings)).
 
 ## Where the code lives
@@ -120,7 +121,7 @@ Two separate limits keep a turn bounded:
 ```
 opscompanion/        the package: graph, db, memory_store, observability, paths, settings,
                      accounts, threads, sessions, limits, tool_cache
-  llm/               backend choice and rate limiting
+  llm/               backend choice, circuit breaker and rate limiting
   prompting/         system prompt and context window
   guardrails/        response checks and tool contracts
   tools/             tool definitions and registry

@@ -22,6 +22,7 @@ SWITCHES = {
     "CATEGORY_PASSTHROUGH": True,
     "TOOL_RESULT_FIT": True,
     "TOOL_CACHE": False,
+    "MODEL_FALLBACK": True,
 }
 
 

@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from opscompanion.observability import setup_tracing
 from opscompanion.settings import snapshot, enabled
+os.environ["MODEL_FALLBACK"] = "0"   # a sweep never mixes models: no Ollama -> Groq fallback
 from opentelemetry.context import Context
 FULL_HISTORY = enabled("EVAL_FULL_HISTORY")   # keep tool calls/results between turns, as the app does
 setup_tracing()
