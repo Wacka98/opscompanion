@@ -167,9 +167,14 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 ## Roadmap
 
-**Next**
-- Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-- Clear old tool results but keep a stub of each call, and make tools return smaller results
+**Next** (in priority order; the first five need no GPU)
+1. Circuit breaker for the model backend: after repeated Ollama failures or timeouts, switch to Groq for a cooldown, then try Ollama again. Today the backend is chosen once at startup, so if Ollama goes down every call waits for the 180 s timeout. Evals keep the fallback off, so a sweep never mixes models
+2. Tool output contracts: a pydantic model per tool for its fields, which of them may be null, and the exact "no data" and "error" replies, checked in CI on a small fixture database (which also lets the tool-consistency test run in CI)
+3. A snapshot test of the tool schema the model sees (names, descriptions, arguments), so any change to it is deliberate and triggers a sweep
+4. Runtime checks, log-only, as Phoenix span attributes: tool results against their contracts, and numbers in answers against the tool results (numeric grounding: would flag figures that appear in no tool result, like two of the slips in the `fit` judge check)
+5. Circuit breaker for Redis: skip it for a short cooldown after a timeout, with the same fail-closed and fail-open outcomes but without a 2 s wait on every request
+6. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
+7. Clear old tool results but keep a stub of each call, and make tools return smaller results
 
 **Before public use**
 - Content-safety pass and adversarial red-teaming
@@ -179,7 +184,6 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
-- Numeric grounding as a runtime check (dataset-independent): would flag figures that appear in no tool result, like two of the slips in the `fit` judge check
 - Judge calibration against hand-labelled answers
 - Summarise conversations left by closing the tab (for example at the next sign-in)
 - Sign-in through an identity provider (OAuth/OIDC), each identity mapped to an account with its own tenant ID
