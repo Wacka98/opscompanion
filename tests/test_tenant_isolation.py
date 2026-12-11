@@ -251,7 +251,7 @@ def test_agent_run_never_shows_one_tenant_the_others_memory(store, monkeypatch):
     monkeypatch.setattr(graph_module, "GUARDRAIL_REPAIR", False)  # one scripted answer per turn
     seen_a, seen_b = [], []
     current = {"seen": seen_a}
-    monkeypatch.setattr(graph_module, "build_llm", lambda thinking=False: _ScriptedLLM(current["seen"]))
+    monkeypatch.setattr(graph_module, "build_llm", lambda thinking=False, backend=None: _ScriptedLLM(current["seen"]))
     graph = graph_module.build_graph()
 
     _run_turn(graph, TENANT_A, f"Remember: {A_FACT}", seen_a)

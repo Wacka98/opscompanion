@@ -16,6 +16,8 @@ from langchain_core.messages import SystemMessage, ToolMessage, AIMessage, BaseM
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+import httpx
+from opentelemetry import trace
 from typing_extensions import TypedDict
 from opscompanion.tools.tools import (
     search_memory,
@@ -31,7 +33,8 @@ from opscompanion.prompting.prompts import SYSTEM_PROMPT
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from opscompanion.guardrails.guardrails import verify_response, log_verification
 from opscompanion.memory_store import MemoryStore
-from opscompanion.llm.backend_selector import resolve_backend
+from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
+from opscompanion.llm.circuit_breaker import CircuitBreaker, is_backend_failure
 from opscompanion.tools.tool_registry import is_memory_tool
 from opscompanion import tool_cache
 
@@ -75,6 +78,12 @@ RECURSION_LIMIT = int(os.environ.get("RECURSION_LIMIT", "15"))
 TOOL_SCHEMA_TOKEN_OVERHEAD = int(os.environ.get("TOOL_SCHEMA_TOKEN_OVERHEAD", "600"))
 
 _rate_limiter = RateLimiter(GROQ_API_KEY_1, GROQ_API_KEY_2)
+
+# ── Model fallback (MODEL_FALLBACK): Ollama -> Groq circuit breaker ──
+BACKEND_MODE = os.environ.get("OPSCOMPANION_BACKEND", "auto").lower()
+BREAKER_FAILURES = int(os.environ.get("BREAKER_FAILURES", "2"))
+BREAKER_COOLDOWN = float(os.environ.get("BREAKER_COOLDOWN", "120"))
+BREAKER_PROBE_TIMEOUT = float(os.environ.get("BREAKER_PROBE_TIMEOUT", "3"))
 
 # ── All tools in one list ────────────────────────────────────
 TOOLS = [
@@ -138,8 +147,8 @@ def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOU
         raise TimeoutError(f"LLM call exceeded hard timeout of {timeout}s")
 
 # ── LLM builder ─────────────────────────────────────────────
-def build_llm(thinking: bool = False):
-    if BACKEND == "groq":
+def build_llm(thinking: bool = False, backend: str | None = None):
+    if (backend or BACKEND) == "groq":
         llm = ChatGroq(
             model=GROQ_MODEL,
             temperature=GROQ_TEMPERATURE,
@@ -159,6 +168,83 @@ def build_llm(thinking: bool = False):
             reasoning=OLLAMA_REASONING_EFFORT_ON if thinking else OLLAMA_REASONING_EFFORT_OFF,
         )
     return llm.bind_tools(TOOLS)
+
+
+# ── Model fallback (MODEL_FALLBACK) ──────────────────────────
+def _probe_ollama() -> bool:
+    """Half-open check: Ollama lists its models within BREAKER_PROBE_TIMEOUT."""
+    try:
+        r = httpx.get(f"http://{OLLAMA_REMOTE_HOST}:{OLLAMA_REMOTE_PORT}/api/tags",
+                      timeout=BREAKER_PROBE_TIMEOUT)
+        return r.status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+_breaker = CircuitBreaker(failures=BREAKER_FAILURES, cooldown=BREAKER_COOLDOWN,
+                          probe=_probe_ollama, label="ollama")
+_tracer = trace.get_tracer("opscompanion.graph")
+
+
+def _fallback_available() -> bool:
+    """Fallback only when startup chose Ollama in auto mode and a Groq key is set.
+    An explicit OPSCOMPANION_BACKEND is honoured as-is, and the eval scripts set
+    MODEL_FALLBACK=0, so a sweep never mixes models."""
+    return (BACKEND == "ollama" and BACKEND_MODE == "auto" and bool(GROQ_API_KEY_1)
+            and enabled("MODEL_FALLBACK"))
+
+
+def _call_backend(backend, make_llm, messages, timeout, budget, accounting):
+    """One call on one backend. On Groq: the token-budget wait (budget=True), and the
+    daily-quota key failover and usage recording (accounting=True), as before."""
+    if backend == "groq" and budget:
+        _rate_limiter.maybe_reset_window()
+        estimated_input_tokens = sum(len(str(m.content)) for m in messages) // 4
+        estimated_call_tokens = estimated_input_tokens + TOOL_SCHEMA_TOKEN_OVERHEAD + 1536
+        _rate_limiter.wait_if_over_budget(estimated_call_tokens)
+    llm = make_llm(backend)
+    try:
+        response = _invoke_with_hard_timeout(llm, messages, timeout=timeout)
+    except Exception as e:
+        if not (backend == "groq" and accounting) or is_request_too_large_error(e):
+            raise
+        if is_tpd_error(e) and _rate_limiter.failover():
+            response = _invoke_with_hard_timeout(make_llm(backend), messages, timeout=timeout)
+        else:
+            raise
+    if backend == "groq" and accounting:
+        _rate_limiter.record_usage(response)
+    return response
+
+
+def _model_call(make_llm, messages, timeout=LLM_CALL_HARD_TIMEOUT, budget=False, accounting=True):
+    """A model call on the backend the circuit breaker picks; make_llm(backend) builds
+    the model. Without the fallback this is one call on BACKEND, as before. With it, a
+    call that fails on Ollama (timeout, connection error, 5xx) is re-run on Groq, and
+    an open breaker sends calls straight to Groq."""
+    if not _fallback_available():
+        return _call_backend(BACKEND, make_llm, messages, timeout, budget, accounting)
+    use_ollama = _breaker.allow_primary()
+    with _tracer.start_as_current_span("model.backend") as span:
+        span.set_attribute("breaker.state", _breaker.state)
+        if use_ollama:
+            try:
+                response = _call_backend("ollama", make_llm, messages, timeout, budget, accounting)
+            except Exception as e:
+                if not is_backend_failure(e):
+                    raise
+                host_down = not is_host_reachable(OLLAMA_REMOTE_HOST, OLLAMA_REMOTE_PORT)
+                _breaker.record_failure(host_down=host_down)
+                print(f"[agent] Ollama call failed ({type(e).__name__}); re-running it on Groq")
+                span.set_attribute("llm.ollama_error", type(e).__name__)
+            else:
+                _breaker.record_success()
+                span.set_attribute("llm.backend", "ollama")
+                span.set_attribute("llm.fallback", False)
+                return response
+        span.set_attribute("llm.backend", "groq")
+        span.set_attribute("llm.fallback", True)
+        return _call_backend("groq", make_llm, messages, timeout, budget, accounting)
 
 
 TOOL_RESULT_FIT_CHARS = 2500   # TOOL_RESULT_FIT: a top-10 result (about 1,750-2,000 chars) fits whole
@@ -305,26 +391,10 @@ def agent_node(state: AgentState):
 
     messages = system_messages + pruned_messages
 
-    if BACKEND == "groq":
-        _rate_limiter.maybe_reset_window()
-        estimated_input_tokens = sum(len(str(m.content)) for m in messages) // 4
-        estimated_call_tokens = estimated_input_tokens + TOOL_SCHEMA_TOKEN_OVERHEAD + 1536
-        _rate_limiter.wait_if_over_budget(estimated_call_tokens)
+    def make_llm(backend):
+        return build_llm(thinking=thinking, backend=backend)
 
-    llm = build_llm(thinking=thinking)
-    try:
-        response = _invoke_with_hard_timeout(llm, messages)
-    except Exception as e:
-        if BACKEND == "groq" and is_request_too_large_error(e):
-            raise
-        if BACKEND == "groq" and is_tpd_error(e) and _rate_limiter.failover():
-            llm = build_llm(thinking=thinking)
-            response = _invoke_with_hard_timeout(llm, messages)
-        else:
-            raise
-
-    if BACKEND == "groq":
-        _rate_limiter.record_usage(response)
+    response = _model_call(make_llm, messages, budget=True)
 
     if not getattr(response, "tool_calls", None):
         result = verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
@@ -338,10 +408,8 @@ def agent_node(state: AgentState):
         if GUARDRAIL_REPAIR and result.contract_violations and not repair_done:
             repaired_from = [v["name"] for v in result.contract_violations]
             note = "[automatic check] " + " ".join(v["repair"] for v in result.contract_violations)
-            response = _invoke_with_hard_timeout(llm, messages + [response, HumanMessage(content=note)])
+            response = _model_call(make_llm, messages + [response, HumanMessage(content=note)])
             repair_done = True
-            if BACKEND == "groq":
-                _rate_limiter.record_usage(response)
             if not getattr(response, "tool_calls", None):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
@@ -417,6 +485,27 @@ def build_graph(checkpointer=None):
     return g.compile(checkpointer=checkpointer)
 
 
+def _summary_llm(backend: str):
+    """The plain, tool-free model for the session summary."""
+    if backend == "groq":
+        return ChatGroq(
+            model=GROQ_MODEL,
+            temperature=GROQ_TEMPERATURE,
+            max_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
+            api_key=_rate_limiter.active_key,
+            reasoning_effort=GROQ_SUMMARY_REASONING_EFFORT,
+        )
+    return ChatOllama(
+        model=OLLAMA_MODEL,
+        base_url=f"http://{OLLAMA_REMOTE_HOST}:{OLLAMA_REMOTE_PORT}",
+        temperature=OLLAMA_TEMPERATURE,
+        num_predict=SUMMARY_MAX_OUTPUT_TOKENS,
+        num_ctx=OLLAMA_NUM_CTX,
+        timeout=OLLAMA_SUMMARY_TIMEOUT,
+        reasoning=OLLAMA_REASONING_EFFORT_OFF,
+    )
+
+
 def close_session(full_history: list, session_id: str | None = None) -> None:
     """Summarize this session and save it as a long-term memory. Called
     once, when the interactive loop ends — not part of the graph itself,
@@ -435,30 +524,9 @@ def close_session(full_history: list, session_id: str | None = None) -> None:
         "If nothing durable happened, reply with exactly: NONE."
     )
 
-    if BACKEND == "groq":
-        llm = ChatGroq(
-            model=GROQ_MODEL,
-            temperature=GROQ_TEMPERATURE,
-            max_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
-            api_key=_rate_limiter.active_key,
-            reasoning_effort=GROQ_SUMMARY_REASONING_EFFORT,
-        )
-    else:
-        llm = ChatOllama(
-            model=OLLAMA_MODEL,
-            base_url=f"http://{OLLAMA_REMOTE_HOST}:{OLLAMA_REMOTE_PORT}",
-            temperature=OLLAMA_TEMPERATURE,
-            num_predict=SUMMARY_MAX_OUTPUT_TOKENS,
-            num_ctx=OLLAMA_NUM_CTX,
-            timeout=OLLAMA_SUMMARY_TIMEOUT,
-            reasoning=OLLAMA_REASONING_EFFORT_OFF,
-        )
-
     try:
-        response = _invoke_with_hard_timeout(
-            llm, [SystemMessage(content=summary_prompt)] + full_history,
-            timeout=OLLAMA_SUMMARY_TIMEOUT,
-        )
+        response = _model_call(_summary_llm, [SystemMessage(content=summary_prompt)] + full_history,
+                               timeout=OLLAMA_SUMMARY_TIMEOUT, accounting=False)
         summary = str(response.content).strip()
     except Exception as e:
         # Summarization failing shouldn't crash exit — just skip saving.

@@ -258,6 +258,7 @@ A targeted rerun of q10 alone, 10 runs per mode (`q10chk`), passed 0/10 with thi
 | `RECENCY_TIEBREAK` | off | memory search | Milliseconds when two memories were saved in the same second |
 | `TOOL_RESULT_FIT` | on | tool results | Cap 2,500 instead of 1,500 characters; a cut result says to use the rows shown instead of asking for another call |
 | `TOOL_CACHE` | off | tool results | Data-tool results cached in Redis for an hour; saves SQL time, not tokens (see [Cost control](governance.md#-cost-control)) |
+| `MODEL_FALLBACK` | on | model backend | Ollama → Groq fallback with a circuit breaker (see [How a question is answered](architecture.md#how-a-question-is-answered)); the eval scripts always set it to 0, so a sweep never mixes models |
 | `HYBRID_MEMORY` | off | memory search | Exact-ID match before similarity search |
 | `STOCK_DESC_V2` | off | tool description + prompt | "Sales velocity" wording for `check_stock_risk` |
 | `EVAL_FULL_HISTORY` | on | eval only | Pass full tool calls and results between turns, as the app does |
