@@ -237,18 +237,6 @@ def analyze_supplier_quality(min_orders: int = 20, top_n: int = 10,
 
 
 REGIONAL_TOP_N = 10
-REGIONAL_DEMAND_DESCRIPTION_SHARE = (
-    "Map demand volume and revenue by customer location for a product category.\n"
-    "Joins customers → orders → order_items → products.\n"
-    "Args:\n"
-    "    category: product category to filter (empty = all categories)\n"
-    "    group_by : 'state' or 'city' (default 'state')\n"
-    "Returns the 10 regions with the most orders, not every region: demand volume, "
-    "revenue and average delivery days per region. order_share_pct and revenue_share_pct "
-    "are each region's share of all orders and revenue in the category, across every "
-    "region. The 10 rows do not add up to the category total, so use these columns for "
-    "shares."
-)
 
 
 @tool
@@ -303,10 +291,6 @@ def get_regional_demand(category: Union[str, int] = "", group_by: str = "state")
     if df.empty:
         return json.dumps({"result": "No regional demand data found."})
     return df.to_json(orient="records")
-
-REGIONAL_SHARE = enabled("REGIONAL_SHARE")   # the description is set at import; the rows read the switch per call
-if REGIONAL_SHARE:
-    get_regional_demand.description = REGIONAL_DEMAND_DESCRIPTION_SHARE
 
 
 @tool
