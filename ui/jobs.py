@@ -10,7 +10,7 @@ from agent import RECURSION_LIMIT
 from opscompanion import limits, threads
 from opscompanion.db import _default_engine, use_engine
 from opscompanion.memory_store import use_tenant
-from opscompanion.observability import trace_ids
+from opscompanion.observability import trace_ids, turn_span
 from ui.config import UI_TIMEOUT, TOOL_LABELS, TIPS
 from ui.helpers import clean_content, extract_steps, short_args
 from ui.threads import store
@@ -54,10 +54,13 @@ def _worker(q: queue.Queue, cancel: threading.Event, graph, state_input: dict, c
             n_in: int):
     """Runs one turn with the account (tenant GUID) and the conversation (thread id) on
     its trace spans, as Phoenix's user.id and session.id, and counts its model tokens
-    against the account's usage limits."""
+    against the account's usage limits. The turn's spans nest under one chat.turn span,
+    whose id is reported first, so feedback on the answer can be attached to it."""
     ids = config.get("configurable", {})
     with trace_ids(user_id=ids.get("tenant_id"), session_id=ids.get("thread_id")), \
-            limits.count_tokens(ids.get("tenant_id")):
+            limits.count_tokens(ids.get("tenant_id")), \
+            turn_span(ids.get("tenant_id"), ids.get("thread_id")) as span_id:
+        q.put(("span", span_id))
         _run(q, cancel, graph, state_input, config, n_in)
 
 
@@ -125,7 +128,7 @@ def start_job(prompt: str, thinking: bool, admitted: bool = False):
     now = time.time()
     ss.job = {"prompt": prompt, "thinking": thinking, "q": q, "cancel": cancel,
               "msgs": [], "state": "running", "error": None, "start": now, "last_event": now,
-              "thread_id": ss.thread_id, "parent": parent, "end": None}
+              "thread_id": ss.thread_id, "parent": parent, "end": None, "span_id": None}
     ctx = contextvars.copy_context()  # carries the active database and tenant into the thread
     threading.Thread(
         target=ctx.run,
@@ -184,7 +187,7 @@ def finish_job(job: dict):
                 raise threads.ThreadChanged("the run ended without a final checkpoint")
             cp, n = job["end"]
             store().record_turn(job["thread_id"], job["parent"], cp, n, question=job["prompt"],
-                                elapsed=elapsed, thinking=job["thinking"])
+                                elapsed=elapsed, thinking=job["thinking"], span_id=job["span_id"])
             checkpoint_id = cp
         except (threads.ThreadChanged, threads.ThreadNotFound):
             final, err = None, ("This conversation changed or was deleted in another tab, "
@@ -193,7 +196,8 @@ def finish_job(job: dict):
     ss.turns.append({"role": "user", "content": job["prompt"]})
     ss.turns.append({"role": "assistant", "content": final or "", "steps": steps,
                      "elapsed": elapsed, "error": err, "thinking": job["thinking"],
-                     "checkpoint_id": checkpoint_id})
+                     "checkpoint_id": checkpoint_id,
+                     "span_id": job["span_id"] if checkpoint_id else None})
     if final:
         ss.animate = True
     ss.job = None
@@ -221,7 +225,9 @@ def run_job_ui(job: dict):
             kind, payload = None, None
         now = time.time()
 
-        if kind == "msg":
+        if kind == "span":
+            job["span_id"] = payload
+        elif kind == "msg":
             job["msgs"].append(payload)
             job["last_event"] = now
             draw()

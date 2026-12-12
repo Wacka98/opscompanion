@@ -16,6 +16,27 @@ def setup_tracing():
     return tracer_provider
 
 
+def _tracer():
+    from opentelemetry import trace
+    return trace.get_tracer("opscompanion.app")
+
+
+@contextmanager
+def turn_span(user_id=None, session_id=None):
+    """One `chat.turn` span around a chat turn, carrying user.id and session.id like the
+    turn's own spans, which nest under it. Yields its span id (16 hex digits) so user
+    feedback can be attached to the answer as a Phoenix annotation, or None when tracing
+    is off (no tracer provider set)."""
+    attrs = {"openinference.span.kind": "CHAIN"}
+    if user_id:
+        attrs["user.id"] = str(user_id)
+    if session_id:
+        attrs["session.id"] = str(session_id)
+    with _tracer().start_as_current_span("chat.turn", attributes=attrs) as span:
+        ctx = span.get_span_context()
+        yield format(ctx.span_id, "016x") if ctx.is_valid else None
+
+
 @contextmanager
 def trace_ids(user_id=None, session_id=None):
     """Put user.id and session.id on every span the LangChain instrumentor ends inside

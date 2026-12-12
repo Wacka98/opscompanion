@@ -242,6 +242,7 @@ def test_the_worker_counts_the_turns_tokens_for_its_tenant(jobs):
     q = queue.Queue()
     jobs._worker(q, threading.Event(), Graph(), {}, {"configurable": {
         "tenant_id": TENANT_B, "thread_id": str(uuid.uuid4())}}, 0)
+    assert q.get_nowait() == ("span", None)  # tracing is off in tests: no span id
     assert q.get_nowait()[0] == "done"
     assert limits.usage(TENANT_B)["tokens_day"] == 2100
 

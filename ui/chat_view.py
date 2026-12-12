@@ -2,6 +2,7 @@ import streamlit as st
 
 from ui.config import AVATAR
 from ui.edit import begin_edit, cancel_edit, confirm_edit
+from ui.feedback import render_feedback
 from ui.helpers import render_steps, trace_label, typewriter
 from ui.jobs import run_job_ui, submit
 from ui.styles import logo
@@ -20,8 +21,12 @@ def render_chat():
     if typed and not busy:
         submit(typed)
 
+    # Always a placeholder here, so the elements below keep their places when a run
+    # starts: otherwise the first question's old suggestion chips linger, faded,
+    # under the new ones for the whole run.
+    hero = st.empty()
     if not ss.turns and not busy:
-        st.markdown(
+        hero.markdown(
             f"<div class='hero'><div class='hero-mark'>{logo(44)}</div>"
             "<div class='hero-title'>What should we look into?</div>"
             "<div class='hero-sub'>An ops assistant that cites every number it gives you.</div></div>",
@@ -56,6 +61,8 @@ def render_chat():
             if is_user and ss.editing != i:
                 st.button("✎ Edit", key=f"edit_btn_{i}", type="tertiary",
                           disabled=busy, on_click=begin_edit, args=(i,))
+            if not is_user and t.get("content") and not t.get("error"):
+                render_feedback(i, t, disabled=busy)
             if not is_user and show_trace and t.get("steps"):
                 with st.expander(trace_label(len(t["steps"]), t["elapsed"], t.get("thinking", False))):
                     render_steps(t["steps"])
