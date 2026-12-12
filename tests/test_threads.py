@@ -267,6 +267,7 @@ OPERATIONS = {
     "rename": lambda s, t: s.rename(t, "mine now"),
     "delete": lambda s, t: s.delete(t),
     "claim_summary": lambda s, t: s.claim_summary(t),
+    "set_feedback": lambda s, t: s.set_feedback(t, "x", {"vote": "up"}),
 }
 
 
@@ -385,3 +386,65 @@ def test_no_ids_outside_a_run(spans):
     inside, after = spans.get_finished_spans()
     assert _ids(inside) == (TENANT_A, None)  # empty values are left off
     assert _ids(after) == (None, None)       # nothing leaks past the block
+
+
+# ---------- user feedback: the turn's span id and the vote, kept with the turn ----------
+def test_the_span_id_and_feedback_are_kept_with_their_turn(store, worker, as_a, monkeypatch):
+    import ui.threads as ui_threads
+
+    tid = _conversation(store, worker, "Risk for beleza_saude?")
+    config, parent, n = store.run_config(tid)
+    store.record_turn(tid, parent, *_turn_end(store, worker, tid, "Risk for brinquedos?"),
+                      question="Risk for brinquedos?", span_id="5e0c49b97286e01a")
+    first, second = store.get(tid).turns
+    assert "span_id" not in first and second["span_id"] == "5e0c49b97286e01a"
+
+    vote = {"vote": "down", "comment": "MG row is wrong", "commented": True, "sent": False}
+    store.set_feedback(tid, second["checkpoint_id"], vote)
+    first2, second2 = store.get(tid).turns
+    assert first2 == first and second2 == {**second, "feedback": vote}
+
+    monkeypatch.setattr(ui_threads, "store", lambda: store)   # reopening the conversation
+    shown = [t for t in ui_threads.ui_turns(tid) if t["role"] == "assistant"]
+    assert [(t["span_id"], t["feedback"]) for t in shown] == [(None, None), ("5e0c49b97286e01a", vote)]
+
+
+def test_feedback_on_a_turn_edited_away_is_refused(store, worker, as_a):
+    tid = _conversation(store, worker, "Risk for beleza_saude?", "Risk for brinquedos?")
+    gone = store.get(tid).turns[1]["checkpoint_id"]
+    store.truncate_to(tid, store.get(tid).turns[0]["checkpoint_id"])
+    with pytest.raises(threads.ThreadNotFound):
+        store.set_feedback(tid, gone, {"vote": "up"})
+
+
+def _turn_end(store, worker, thread_id, question):
+    """Run a turn the app's way and return its (checkpoint_id, n_messages), unrecorded."""
+    config, parent, n = store.run_config(thread_id)
+    config["recursion_limit"] = 15
+    q = queue.Queue()
+    worker(q, threading.Event(), store.graph,
+           {"messages": [HumanMessage(question)], "thinking": False}, config, n + 1)
+    events = [q.get() for _ in range(q.qsize())]
+    assert events[-1][0] == "done"
+    return events[-1][1]
+
+
+def test_the_worker_reports_the_turn_span_first(store, worker, as_a, monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opscompanion import observability
+
+    exporter, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(observability, "_tracer", lambda: provider.get_tracer("test"))
+    tid = store.create("Risk for beleza_saude?").thread_id
+    config, parent, n = store.run_config(tid)
+    config["recursion_limit"] = 15
+    q = queue.Queue()
+    worker(q, threading.Event(), store.graph,
+           {"messages": [HumanMessage("Risk for beleza_saude?")], "thinking": False}, config, n + 1)
+    kind, span_id = q.get()
+    (turn,) = [s for s in exporter.get_finished_spans() if s.name == "chat.turn"]
+    assert kind == "span" and span_id == format(turn.context.span_id, "016x")
+    assert (turn.attributes["user.id"], turn.attributes["session.id"]) == (TENANT_A, tid)

@@ -72,7 +72,7 @@ class Thread:
     thread_id: str
     title: str
     root: str
-    turns: list          # [{"checkpoint_id", "n_messages", "elapsed", "thinking"}, ...]
+    turns: list          # [{"checkpoint_id", "n_messages", "elapsed", "thinking", "span_id"?, "feedback"?}, ...]
     summarized_upto: int
     updated_at: datetime
 
@@ -211,20 +211,41 @@ class ThreadStore:
         return conf, parent, n
 
     def record_turn(self, thread_id, parent: str, checkpoint_id: str, n_messages: int, *,
-                    question: str, elapsed: float = 0.0, thinking: bool = False) -> Thread:
+                    question: str, elapsed: float = 0.0, thinking: bool = False,
+                    span_id: str | None = None) -> Thread:
         """A turn completed: its last checkpoint becomes the head. The first completed
-        turn also sets the title. Raises ThreadChanged if the head moved meanwhile."""
+        turn also sets the title. span_id is the turn's chat.turn span, for user
+        feedback. Raises ThreadChanged if the head moved meanwhile."""
         with connect() as conn:
             thread = self._get(conn, thread_id, lock=True)
             if thread.head[0] != parent:
                 raise ThreadChanged("the conversation changed while this turn ran")
-            turns = thread.turns + [{"checkpoint_id": checkpoint_id, "n_messages": n_messages,
-                                     "elapsed": round(float(elapsed), 1), "thinking": bool(thinking)}]
+            rec = {"checkpoint_id": checkpoint_id, "n_messages": n_messages,
+                   "elapsed": round(float(elapsed), 1), "thinking": bool(thinking)}
+            if span_id:
+                rec["span_id"] = span_id
+            turns = thread.turns + [rec]
             title = thread.title if thread.turns else title_from(question)
             row = conn.execute(
                 "UPDATE app_threads SET turns = %s, title = %s, updated_at = now() "
                 f"WHERE thread_id = %s RETURNING {_COLUMNS}",
                 (Jsonb(turns), title, thread.thread_id)).fetchone()
+        return _thread(row)
+
+    def set_feedback(self, thread_id, checkpoint_id: str, feedback: dict) -> Thread:
+        """Keep the user's feedback on one answer with its turn, so it shows again when
+        the conversation is reopened. Raises ThreadNotFound for another tenant's thread
+        or for a turn that is no longer in the conversation (edited away)."""
+        with connect() as conn:
+            thread = self._get(conn, thread_id, lock=True)
+            turns = [dict(t) for t in thread.turns]
+            match = [t for t in turns if t["checkpoint_id"] == checkpoint_id]
+            if not match:
+                raise ThreadNotFound()
+            match[0]["feedback"] = feedback
+            row = conn.execute(
+                f"UPDATE app_threads SET turns = %s WHERE thread_id = %s RETURNING {_COLUMNS}",
+                (Jsonb(turns), thread.thread_id)).fetchone()
         return _thread(row)
 
     def truncate_to(self, thread_id, checkpoint_id: str | None) -> Thread:

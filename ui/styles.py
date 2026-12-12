@@ -41,6 +41,13 @@ h1, h2, h3, .hero-title { font-family: Georgia, "Times New Roman", serif !import
 
 .stButton > button { border-radius: 12px; text-align: left; }
 .stButton > button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Leftovers from the previous screen (Streamlit marks them data-stale) are hidden if
+   still there after half a second, instead of staying faded while a run or sign-in
+   finishes. Quick reruns finish sooner, so they don't flicker. */
+[data-testid="stElementContainer"][data-stale="true"],
+[data-testid="stForm"]:has([data-stale="true"]):not(:has([data-stale="false"])) {
+    opacity: 0 !important; transition: opacity .1s linear .5s; }
 </style>
 """
 

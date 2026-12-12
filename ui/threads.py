@@ -46,7 +46,8 @@ def ui_turns(thread_id: str) -> list[dict]:
         out.append({"role": "user", "content": str(msgs[0].content) if msgs else ""})
         out.append({"role": "assistant", "content": final, "steps": extract_steps(msgs[1:]),
                     "elapsed": rec.get("elapsed", 0.0), "error": None,
-                    "thinking": rec.get("thinking", False), "checkpoint_id": rec["checkpoint_id"]})
+                    "thinking": rec.get("thinking", False), "checkpoint_id": rec["checkpoint_id"],
+                    "span_id": rec.get("span_id"), "feedback": rec.get("feedback")})
     return out
 
 

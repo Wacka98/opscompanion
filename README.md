@@ -43,6 +43,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 
 **Platform**
 - **Observability.** Every request is a Phoenix trace with token counts, latency, cost, `user.id` and `session.id`.
+- **User feedback.** Thumbs up or down under each answer, with an optional "What was wrong?" on a thumbs down, kept with the conversation and sent to Phoenix as a `user_feedback` annotation on that answer's trace.
 - **Evaluation harness.** Repeated-run sweeps, deterministic metrics, an LLM judge, Phoenix datasets and experiments, and SQL over every sweep.
 - **Cost control in Redis.** Usage limits per account, sign-in rate limits and an optional tool-result cache.
 
@@ -198,7 +199,6 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 **Before public use**
 - Content-safety pass and adversarial red-teaming
-- User feedback as session annotations
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them

@@ -31,6 +31,7 @@ flowchart TD
 | Usage budgets | Redis | Counters keyed by tenant | `test_limits.py` |
 | Staying signed in | Browser cookie, Redis allowlist | A token is restored only to its own tenant, only while it is on the allowlist, and only if the account is still enabled | `test_sessions.py` |
 | Traces | Phoenix | `user.id` is the tenant ID (not the user name) and `session.id` the conversation | `test_threads.py` |
+| User feedback | Postgres (`app_threads.turns`), Phoenix | A vote is stored with its turn under the conversation's owner check, and sent as an annotation on that turn's own span. The optional comment is free text, up to 500 characters, with no filtering for personal data | `test_feedback.py`, `test_threads.py` |
 | Tool-result cache | Redis | Holds only data-tool results over the shared, read-only Olist database, which don't depend on who asked; memory tools are never cached | `test_tool_cache.py` |
 
 <p align="center">
