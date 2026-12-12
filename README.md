@@ -196,7 +196,7 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 **Next** (in priority order; both need a GPU sweep)
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-2. Clear old tool results but keep a stub of each call, and make tools return smaller results
+2. Sweep `OLD_RESULT_STUBS` (built, off): earlier turns' tool results reach the model as a one-line stub. Smaller tool results were measured and dropped: tool results are only 9-13% of each call's input
 
 **Before public use**
 - Sweep the red-team fixes (`SAVE_GATE`, `MEMORY_AS_NOTES`, `IMPERSONATION_RULE`) and turn on those that hold up, then repeat the red-team run in both modes
