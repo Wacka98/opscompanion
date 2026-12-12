@@ -1,8 +1,9 @@
 """REGIONAL_SHARE (off by default): get_regional_demand returns each region's share
 of the whole category, so the model never has to guess a total from the top 10 rows.
 
-Without the switch the rows are exactly as before. The switch-on schema is in
-tests/snapshots/tool_schema.regional_share.json (see test_model_input_snapshot.py).
+Without the switch the rows are exactly as before. The tool description is the same
+either way, so everything the model sees before it calls the tool is unchanged
+(a longer description flipped unrelated tool choices in the 12 Dec `share` sweep).
 """
 import json
 import sqlite3
@@ -89,10 +90,7 @@ def test_contract_wants_both_shares_or_neither():
     assert check_output("get_regional_demand", json.dumps([{**both, "order_share_pct": 101.0}]))
 
 
-def test_switch_on_description_says_top_10_and_names_the_columns():
-    d = T.REGIONAL_DEMAND_DESCRIPTION_SHARE
-    assert "10 regions with the most orders, not every region" in d
-    assert "order_share_pct" in d and "revenue_share_pct" in d
-    assert "do not add up to the category total" in d
-    if not T.REGIONAL_SHARE:
-        assert T.get_regional_demand.description != d
+def test_the_switch_leaves_the_description_alone():
+    """The schema snapshot (tool_schema.json) holds with the switch on or off."""
+    assert not hasattr(T, "REGIONAL_DEMAND_DESCRIPTION_SHARE")
+    assert "share" not in T.get_regional_demand.description
