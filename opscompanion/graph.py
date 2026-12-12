@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 import contextvars
-from opscompanion.prompting.context import prepare_context
+from opscompanion.prompting.context import prepare_context, stub_earlier_results
 from dotenv import load_dotenv
 
 load_dotenv()  # must run before anything below reads env vars
@@ -379,6 +379,8 @@ def agent_node(state: AgentState):
         windowed, digest = prepare_context(state["messages"])
     else:
         windowed, digest = state["messages"], ""
+    if enabled("OLD_RESULT_STUBS"):   # earlier turns' data results -> one-line stubs; off by default
+        windowed = stub_earlier_results(windowed, is_memory_tool)
     pruned_messages = _prune_stale_history(windowed)
 
     system_messages = [SystemMessage(
