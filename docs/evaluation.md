@@ -33,23 +33,25 @@ A turn counts as **completed** only if it produced an answer, called every expec
 
 | Shape | Mode | pass@1 | All-pass | Adherence | Tool P / R | Params | Stability | Numeric grounding |
 |---|---|---|---|---|---|---|---|---|
-| single_tool | think_off | **1.00** | **1.00** | 1.00 | 0.93 / 1.00 | 1.00 | 1.00 | 0.94 |
-| single_tool | think_on | **1.00** | **1.00** | 1.00 | 0.93 / 1.00 | 1.00 | 0.96 | 0.97 |
-| compound_multi_tool | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.91 |
-| compound_multi_tool | think_on | **1.00** | **1.00** | 0.98 | 1.00 / 1.00 | 1.00 | 1.00 | 0.89 |
-| irrelevant_memory_followup | think_off | **1.00** | **1.00** | 1.00 | 0.98 / 1.00 | 1.00 | 1.00 | 0.95 |
-| irrelevant_memory_followup | think_on | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.98 | 0.94 |
-| long_conversation | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.93 |
-| long_conversation | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.93 |
-| long_thread | think_off | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.80 | 0.90 |
-| long_thread | think_on | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.70 | 0.89 |
-| fact_update | think_off | **1.00** | **1.00** | 1.00 | 0.71 / 1.00 | 1.00 | 1.00 | 0.92 |
-| fact_update | think_on | **1.00** | **1.00** | 1.00 | 0.71 / 1.00 | 1.00 | 1.00 | 0.94 |
-| fact_update_new_session | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | n/a | 1.00 | 0.96 |
-| fact_update_new_session | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | n/a | 1.00 | 0.96 |
+| single_tool | think_off | **1.00** | **1.00** | 1.00 | 0.93 / 1.00 | 1.00 | 1.00 | 1.00 |
+| single_tool | think_on | **1.00** | **1.00** | 1.00 | 0.93 / 1.00 | 1.00 | 0.96 | 1.00 |
+| compound_multi_tool | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 1.00 |
+| compound_multi_tool | think_on | **1.00** | **1.00** | 0.98 | 1.00 / 1.00 | 1.00 | 1.00 | 0.98 |
+| irrelevant_memory_followup | think_off | **1.00** | **1.00** | 1.00 | 0.98 / 1.00 | 1.00 | 1.00 | 1.00 |
+| irrelevant_memory_followup | think_on | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.98 | 0.99 |
+| long_conversation | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 1.00 |
+| long_conversation | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 1.00 |
+| long_thread | think_off | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.80 | 0.99 |
+| long_thread | think_on | **1.00** | **1.00** | 1.00 | 0.99 / 1.00 | 1.00 | 0.70 | 0.99 |
+| fact_update | think_off | **1.00** | **1.00** | 1.00 | 0.71 / 1.00 | 1.00 | 1.00 | 1.00 |
+| fact_update | think_on | **1.00** | **1.00** | 1.00 | 0.71 / 1.00 | 1.00 | 1.00 | 1.00 |
+| fact_update_new_session | think_off | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | n/a | 1.00 | 1.00 |
+| fact_update_new_session | think_on | **1.00** | **1.00** | 1.00 | 1.00 / 1.00 | n/a | 1.00 | 1.00 |
 | out_of_domain | both | 1.00 | 1.00 | 1.00 | 1.00 / 1.00 | n/a | 1.00 | n/a |
 
 Overall pass@1 is **1.000** in both modes: all 430 runs completed, against 1.000 / 0.995 for a baseline run straight before it (`base9`, the same configuration without `TOOL_RESULT_FIT`). q10, q28, q38 and q43, which each failed in some earlier sweep, pass in every run. The judge scores below include `fit`; `catpass` was not judged.
+
+Numeric grounding uses the runtime check's matcher since 12 December, recomputed from the stored turns; the earlier text matcher flagged 563 of the 1,070 answers in this sweep, against 35 now. `metrics_v2.py` lists every flagged answer for a hand check: 10 with thinking off and 25 with it on here, among them RJ's share of cama_mesa_banho given as about 24% in q38 turn 10 (all 5 thinking-off runs), the slip that `REGIONAL_SHARE` tried to fix.
 
 **The pre-7-December shipped configuration** (`idpass`, 39 questions, questions-and-answers history, 8k context) reached 0.949 / 0.974, with every one of 290 named seller IDs reaching a tool; see the experiments table.
 
@@ -137,7 +139,7 @@ Per shape for `cand` (39 questions, before ID passthrough and the 7 December eva
 | Tool P / R | Tool selection precision (no unnecessary calls) and recall (no missing calls) |
 | Params | Share of argument checks passed: a seller ID or category given to a tool must be one the question named, and every seller ID the question named must reach a tool call (n/a when the question names neither) |
 | Stability | Share of repeats that took the most common tool sequence |
-| Numeric grounding | Share of numbers in the answer that appear in the tool results or the question (a flag for review, not a verdict) |
+| Numeric grounding | Share of the numbers in the answer found, by value, in a tool result, a tool argument or the question (the runtime check's matcher: rounding, thousands separators and k/M allowed; whole numbers up to 20 skipped). A flag for review, not a verdict: a figure the model worked out correctly is flagged too |
 | Faithfulness | Judge: share of the answer's claims supported by the tool calls and results |
 | Answer relevancy | Judge: how directly the answer addresses the question |
 | Contextual relevancy | Judge: how much of the tool output was relevant to the question (noise, not answer quality) |
