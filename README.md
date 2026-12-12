@@ -167,7 +167,7 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 | `fit` (shipped) | **1.000 / 1.000** | 0.95 / 0.92 | 0.86 / 0.87 |
 | `base9` (baseline run straight before it) | 1.000 / 0.995 | not judged | not judged |
 
-Every candidate change sits behind a switch and becomes a default only if pass@1 holds or improves in both modes against a baseline run straight before it. Only the shipped configuration is judged; baselines and candidates are scored by code. Every judge score below 0.7 was checked against the tool trace: in `fit`, 6 of 208 turns were real numeric slips and 6 were judge errors.
+Every candidate change sits behind a switch and becomes a default only if pass@1 holds or improves in both modes against a baseline run straight before it. Judging is kept for the shipped configuration and for a candidate that passes the pass@1 check; baselines are scored by code. Every judge score below 0.7 was checked against the tool trace: in `fit`, 6 of 208 turns were real numeric slips and 6 were judge errors.
 
 <p align="center">
   <img src="docs/10-phoenix-experiments.png" alt="Phoenix dataset with one experiment per sweep and mode"><br>
