@@ -93,6 +93,16 @@ def test_other_arguments_or_tools_miss():
     assert run.n == 3
 
 
+def test_a_switch_that_changes_the_result_misses(monkeypatch):
+    run = Counter()
+    monkeypatch.setenv("REGIONAL_SHARE", "0")
+    tool_cache.call("get_regional_demand", {}, run)
+    monkeypatch.setenv("REGIONAL_SHARE", "1")
+    tool_cache.call("get_regional_demand", {}, run)
+    tool_cache.call("get_regional_demand", {}, run)
+    assert run.n == 2
+
+
 def test_entries_expire(monkeypatch, isolated):
     monkeypatch.setenv("TOOL_CACHE_TTL_SECONDS", "120")
     tool_cache.call("check_stock_risk", ARGS, Counter())

@@ -1,0 +1,197 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "save_memory",
+      "description": "Save an important fact or decision to long-term memory so it can be\n    recalled in future sessions. Use this ONLY for durable facts worth\n    remembering across conversations (e.g. a decision made, a recurring\n    issue flagged, a user preference stated) — NOT for routine tool\n    results, which are already in this session's history.\n\n    Keep `fact` to one or two sentences, self-contained (it will be read\n    with no other context later). Example: \"User decided to hold off\n    reordering 'ferramentas_jardim' until Q3 due to seasonal demand.\"",
+      "parameters": {
+        "properties": {
+          "fact": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_memory",
+      "description": "Search long-term memory for relevant past decisions or facts,\n    without saving anything. Use this when you need to check whether\n    something was previously decided or recorded — do NOT use save_memory\n    for checking, only for recording new facts.",
+      "parameters": {
+        "properties": {
+          "query_text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_text"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "check_stock_risk",
+      "description": "Find products at risk of stockout based on recent order velocity.\nJoins order_items → products → orders.\nArgs:\n    category    : product category name filter (empty = all categories)\n    days_lookback: how many recent days to analyse (default 3650, ~10 years,\n                   since the Olist dataset spans 2016-2018)\nReturns a JSON list of products ranked by units sold, with risk level.",
+      "parameters": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": ""
+          },
+          "days_lookback": {
+            "default": 3650,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_delivery_performance",
+      "description": "Delivery performance per seller: delay vs estimated date, late-order %, and review\nscore. Each delivered order is counted once. Orders without a review stay in the\ndelay figures; avg_review_score covers only reviewed_orders.\nArgs:\n    seller_id: a specific seller (empty = all). Must be a real ID copied from a\n               prior tool result, never a rank or list position.\n    state    : Brazilian state code e.g. 'SP' (empty = all)\nReturns sellers ranked by late-order % (worst first), minimum 10 orders.",
+      "parameters": {
+        "properties": {
+          "seller_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": ""
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": ""
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "analyze_supplier_quality",
+      "description": "Rank suppliers by review score and delivery delay, using the same per-order\nmetrics as get_delivery_performance. Unreviewed orders still count toward delay\nand late %; avg_review_score covers only reviewed_orders (UNRATED if none).\nArgs:\n    min_orders: minimum delivered orders (default 20; use 5 or less for a\n                specific seller or small state)\n    top_n     : sellers to return (default 10, max 20)\n    seller_id : a specific seller. Must be a real ID, never a list position.\n    state     : state code e.g. 'SP'",
+      "parameters": {
+        "properties": {
+          "min_orders": {
+            "default": 20,
+            "type": "integer"
+          },
+          "top_n": {
+            "default": 10,
+            "type": "integer"
+          },
+          "seller_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": ""
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": ""
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_regional_demand",
+      "description": "Map demand volume and revenue by customer location for a product category.\nJoins customers → orders → order_items → products.\nArgs:\n    category: product category to filter (empty = all categories)\n    group_by : 'state' or 'city' (default 'state')\nReturns the 10 regions with the most orders, not every region: demand volume, revenue and average delivery days per region. order_share_pct and revenue_share_pct are each region's share of all orders and revenue in the category, across every region. The 10 rows do not add up to the category total, so use these columns for shares.",
+      "parameters": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": ""
+          },
+          "group_by": {
+            "default": "state",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "suggest_reorder",
+      "description": "Recommend reorder quantities and the best supplier for a product category.\nSynthesises stock velocity (check_stock_risk) + supplier quality data.\nArgs:\n    category: product category name to generate reorder suggestions for.\n              Use the exact category name as returned by check_stock_risk\n              (e.g. 'ferramentas_jardim', not a shortened guess like\n              'ferramentas') — this avoids a wasted lookup.\n    days_lookback: how many recent days to analyse (default 3650, ~10 years,\n                   since the Olist dataset spans 2016-2018)\nReturns reorder recommendations with suggested quantity and best seller.",
+      "parameters": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "days_lookback": {
+            "default": 3650,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "type": "object"
+      }
+    }
+  }
+]
