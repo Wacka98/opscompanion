@@ -2,7 +2,7 @@ import json, sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
-from trace_metrics import pass_at_k, stability, numeric_grounding
+from trace_metrics import pass_at_k, stability, turn_grounding
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
@@ -56,7 +56,35 @@ def main(path):
               f"{avg([(x['retrieval'] or {}).get('recall') for x in m])!s:>5} "
               f"{avg([(x['retrieval'] or {}).get('precision') for x in m])!s:>5} "
               f"{avg(stabs)!s:>5} "
-              f"{avg([x['numeric_grounding']['score'] for x in m])!s:>5}")
+              f"{avg([turn_grounding(t)['score'] for t in turns])!s:>5}")
+
+    review_numbers(recs)
+
+
+def review_numbers(recs):
+    """Answers with numbers found in no tool result, tool argument or the question, for a
+    hand check against the tool trace. Recomputed from the stored turns (works on any
+    results file); identical flags across runs of one turn are grouped. Not part of pass@1."""
+    answers, flagged_answers = defaultdict(int), defaultdict(int)
+    groups = defaultdict(list)
+    for r in recs:
+        mode = "on" if r["thinking"] else "off"
+        for i, t in enumerate(r["turns"]):
+            if not t.get("tool_refs") or not t.get("final_answer"):
+                continue
+            answers[mode] += 1
+            bad = turn_grounding(t)["ungrounded"]
+            if bad:
+                flagged_answers[mode] += 1
+                groups[(r["id"], mode, i + 1, tuple(bad))].append(r["run"])
+    print("\nNumbers to review: in no tool result, tool argument or the question "
+          "(a review flag, not part of pass@1; turns count from 1)")
+    for mode in ("off", "on"):
+        if answers[mode]:
+            print(f"  thinking {mode:3}: {flagged_answers[mode]} of {answers[mode]} answers flagged "
+                  f"({100 * flagged_answers[mode] / answers[mode]:.1f}%)")
+    for (qid, mode, turn, bad), runs in sorted(groups.items()):
+        print(f"  {qid} {mode:3} turn {turn:>2}, runs {','.join(map(str, sorted(runs)))}: {', '.join(bad)}")
 
 
 if __name__ == "__main__":

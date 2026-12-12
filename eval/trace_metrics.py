@@ -1,13 +1,14 @@
+import json
 import re
 from collections import Counter
 from math import comb
 from langchain_core.messages import AIMessage, ToolMessage
 from ground_truth import MUST_NOT_CONTAIN
+from opscompanion.guardrails.grounding import ungrounded_numbers
 from opscompanion.tools.tool_registry import MEMORY_TOOLS as MEM_TOOLS
 
 TAG = re.compile(r"^\[[TM]\d+\]\s*")
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
-THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 def tool_calls(msgs):
     calls, by_id = [], {}
@@ -136,17 +137,34 @@ def adherence(answer, calls, in_domain=True, expect_empty=False):
     }
 
 
-# ---- numeric grounding (flag-for-review, noisy) -------------------------
+# ---- numeric grounding (a review flag) -----------------------------------
+def grounding_sources(calls, question_text=""):
+    """Where a number in the answer may come from: the question, tool results, tool arguments.
+    The same sources as the runtime check (opscompanion.guardrails.runtime_checks)."""
+    sources = [question_text or ""]
+    for c in calls:
+        sources.append(str(c.get("result") or ""))
+        sources.append(json.dumps(c.get("args") or {}, default=str))
+    return sources
+
+
 def numeric_grounding(answer, calls, question_text=""):
-    ctx_text = " ".join((c["result"] or "") for c in calls) + " " + question_text
-    ctx = set(re.findall(r"\d+(?:\.\d+)?", THOUSANDS.sub("", ctx_text)))
-    clean = re.sub(r"\[[TM]\d+\]", "", answer)
-    clean = HEX32.sub("", clean)
-    clean = THOUSANDS.sub("", clean)
-    nums = re.findall(r"\d+(?:\.\d+)?", clean)
-    bad = [n for n in nums if n not in ctx]
-    return {"ungrounded": bad[:10],
-            "score": (1 - len(bad) / len(nums)) if nums else None}
+    """Numbers in the answer found in no tool result, tool argument or the question.
+
+    Same matcher as the runtime check: values, not text (rounding, thousands separators,
+    k/M); whole numbers up to 20, citation tags and 32-hex IDs are skipped. A figure the
+    model worked out correctly (a sum, a share) is flagged too, so this is a review flag
+    and does not count toward pass@1."""
+    checked, bad = ungrounded_numbers(answer or "", grounding_sources(calls, question_text))
+    return {"ungrounded": bad[:10], "checked": checked,
+            "score": (1 - len(bad) / checked) if checked else None}
+
+
+def turn_grounding(turn):
+    """numeric_grounding recomputed from a stored turn, so any results file can be rechecked."""
+    calls = [{"args": ref.get("args"), "result": ref.get("content")}
+             for ref in (turn.get("tool_refs") or {}).values()]
+    return numeric_grounding(turn.get("final_answer") or "", calls, turn.get("turn_content", ""))
 
 # ---- trajectory stability across repeats --------------------------------
 def stability(seqs):
