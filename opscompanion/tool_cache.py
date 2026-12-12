@@ -8,8 +8,8 @@ exactly the same text either way.
 
 Never cached: memory tools (per tenant), error results, and any database other
 than the default Olist file (for example data a user uploaded). The key holds
-the tool name, its arguments and the database file's size and modification
-time, so rebuilding the database starts afresh. If Redis can't be reached the
+the tool name, its arguments, the switches that change a tool's output and the
+database file's size and modification time, so rebuilding the database starts afresh. If Redis can't be reached the
 tool simply runs (fail open).
 
 Hits, misses and the time saved are counted in Redis; a hit is traced as its
@@ -32,6 +32,7 @@ from opscompanion.tools.tool_registry import DATA_TOOLS
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer("opscompanion.tool_cache")
 VERSION = 1  # bump when a tool's output format changes
+RESULT_SWITCHES = ("REGIONAL_SHARE",)   # switches that change what a data tool returns
 
 
 def _ttl() -> int:
@@ -59,7 +60,8 @@ def key_for(name: str, args: dict) -> str | None:
     fingerprint = _db_fingerprint()
     if fingerprint is None:
         return None
-    blob = json.dumps([VERSION, name, args, fingerprint], sort_keys=True, default=str)
+    switches = {s: enabled(s) for s in RESULT_SWITCHES}
+    blob = json.dumps([VERSION, name, args, fingerprint, switches], sort_keys=True, default=str)
     return f"{limits.PREFIX}:toolcache:{hashlib.sha256(blob.encode()).hexdigest()}"
 
 

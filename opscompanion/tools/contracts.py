@@ -59,6 +59,15 @@ class RegionalDemandRow(_Strict):
     total_orders: int = Field(ge=1)
     total_revenue: float = Field(ge=0)
     avg_delivery_days: Optional[float]  # null: every delivered order in the region lacks a delivery date
+    # REGIONAL_SHARE only: share of all orders / revenue in the category, across every region
+    order_share_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    revenue_share_pct: Optional[float] = Field(default=None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _shares_together(self):
+        if (self.order_share_pct is None) != (self.revenue_share_pct is None):
+            raise ValueError("order_share_pct and revenue_share_pct come together or not at all")
+        return self
 
 
 class ReorderRow(_Strict):

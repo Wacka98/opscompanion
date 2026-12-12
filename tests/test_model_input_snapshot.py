@@ -4,6 +4,9 @@ system prompt, built with the shipped switch defaults (whatever .env says).
 A mismatch is a model-facing change. Run a sweep before shipping it, then update
 the snapshot and commit it with the change:
     UPDATE_SNAPSHOTS=1 uv run pytest tests/test_model_input_snapshot.py
+
+tool_schema.regional_share.json is the schema with REGIONAL_SHARE on (a candidate,
+off by default): only get_regional_demand's description differs.
 """
 import difflib
 import json
@@ -50,10 +53,26 @@ def _schema() -> list[dict]:
     return [convert_to_openai_tool(t) for t in graph_module.TOOLS]
 
 
+def _skip_unless_tools_loaded_with_defaults():
+    for name in ("STOCK_DESC_V2", "REGIONAL_SHARE"):
+        if getattr(tools_module, name) != SWITCHES[name]:
+            pytest.skip(f"{name} was set when the tools loaded; the snapshot is for shipped defaults")
+
+
 def test_tool_schema_matches_snapshot(shipped_defaults):
-    if tools_module.STOCK_DESC_V2 != SWITCHES["STOCK_DESC_V2"]:
-        pytest.skip("STOCK_DESC_V2 was set when the tools loaded; the snapshot is for shipped defaults")
+    _skip_unless_tools_loaded_with_defaults()
     _check("tool_schema.json", json.dumps(_schema(), indent=2, ensure_ascii=False) + "\n")
+
+
+def test_regional_share_schema_matches_snapshot(shipped_defaults, monkeypatch):
+    _skip_unless_tools_loaded_with_defaults()
+    shipped = _schema()
+    monkeypatch.setattr(tools_module.get_regional_demand, "description",
+                        tools_module.REGIONAL_DEMAND_DESCRIPTION_SHARE)
+    candidate = _schema()
+    changed = [s["function"]["name"] for s, c in zip(shipped, candidate) if s != c]
+    assert changed == ["get_regional_demand"] or shipped == candidate
+    _check("tool_schema.regional_share.json", json.dumps(candidate, indent=2, ensure_ascii=False) + "\n")
 
 
 @pytest.mark.parametrize("backend", ["ollama", "groq"])

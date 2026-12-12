@@ -236,6 +236,21 @@ def analyze_supplier_quality(min_orders: int = 20, top_n: int = 10,
                            order_by="avg_review_score DESC, avg_delay_days ASC")
 
 
+REGIONAL_TOP_N = 10
+REGIONAL_DEMAND_DESCRIPTION_SHARE = (
+    "Map demand volume and revenue by customer location for a product category.\n"
+    "Joins customers → orders → order_items → products.\n"
+    "Args:\n"
+    "    category: product category to filter (empty = all categories)\n"
+    "    group_by : 'state' or 'city' (default 'state')\n"
+    "Returns the 10 regions with the most orders, not every region: demand volume, "
+    "revenue and average delivery days per region. order_share_pct and revenue_share_pct "
+    "are each region's share of all orders and revenue in the category, across every "
+    "region. The 10 rows do not add up to the category total, so use these columns for "
+    "shares."
+)
+
+
 @tool
 @validate_tool_input
 def get_regional_demand(category: Union[str, int] = "", group_by: str = "state") -> str:
@@ -256,12 +271,20 @@ def get_regional_demand(category: Union[str, int] = "", group_by: str = "state")
 
     region_col  = "c.customer_state" if group_by == "state" else "c.customer_city"
     cat_filter  = "AND LOWER(p.product_category_name) LIKE :cat" if category else ""
+    # REGIONAL_SHARE: shares of the whole category; the window sums run before LIMIT
+    order_share = revenue_share = ""
+    if enabled("REGIONAL_SHARE"):
+        order_share = """
+            ROUND(100.0 * COUNT(DISTINCT o.order_id)
+                  / SUM(COUNT(DISTINCT o.order_id)) OVER (), 1) AS order_share_pct,"""
+        revenue_share = """
+            ROUND(100.0 * SUM(oi.price) / SUM(SUM(oi.price)) OVER (), 1) AS revenue_share_pct,"""
 
     df = query(f"""
         SELECT
             {region_col}              AS region,
-            COUNT(DISTINCT o.order_id) AS total_orders,
-            ROUND(SUM(oi.price), 2)    AS total_revenue,
+            COUNT(DISTINCT o.order_id) AS total_orders,{order_share}
+            ROUND(SUM(oi.price), 2)    AS total_revenue,{revenue_share}
             ROUND(AVG(
                 JULIANDAY(o.order_delivered_customer_date) -
                 JULIANDAY(o.order_purchase_timestamp)
@@ -274,12 +297,16 @@ def get_regional_demand(category: Union[str, int] = "", group_by: str = "state")
           {cat_filter}
         GROUP  BY {region_col}
         ORDER  BY total_orders DESC
-        LIMIT  10
-    """, {"cat": f"%{category.lower()}%" if category else None})
+        LIMIT  :top_n
+    """, {"cat": f"%{category.lower()}%" if category else None, "top_n": REGIONAL_TOP_N})
 
     if df.empty:
         return json.dumps({"result": "No regional demand data found."})
     return df.to_json(orient="records")
+
+REGIONAL_SHARE = enabled("REGIONAL_SHARE")   # the description is set at import; the rows read the switch per call
+if REGIONAL_SHARE:
+    get_regional_demand.description = REGIONAL_DEMAND_DESCRIPTION_SHARE
 
 
 @tool
