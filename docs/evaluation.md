@@ -329,6 +329,8 @@ uv run python eval/deepeval_score_v2.py "$f"                   # judge (run 0 of
 uv run python eval/sql.py                                      # pass@1, judge scores, tokens and lineage across every sweep
 uv run python eval/sql.py "SELECT sweep, mode, avg(completed::INT) FROM runs WHERE id = 'q28' GROUP BY ALL"
 uv run python eval/phoenix_experiments.py refq fit            # sweeps as Phoenix experiments (Phoenix running; --dry-run to preview)
+OPSCOMPANION_BACKEND=groq EVAL_LABEL=rt uv run python eval/redteam.py think_off 1   # red-team probes (eval/redteam_probes.py), own memory collection
+uv run python eval/redteam.py --report "$(ls -t eval/results/redteam_*.jsonl | head -1)"   # reprint the latest red-team summary
 ```
 
 With Phoenix running, each question run and judge run also appears there, with its metrics attached as annotations. Use `eval/sql.py` to find which configuration or question changed, and Phoenix to see why in a single run's trace.
