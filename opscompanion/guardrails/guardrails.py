@@ -20,6 +20,7 @@ Two independent, composable pieces:
 
 import functools
 import inspect
+import json
 import logging
 import re
 import types
@@ -28,6 +29,7 @@ from typing import get_type_hints, get_origin, get_args, Union, Any
 
 from opentelemetry import trace
 
+from opscompanion.guardrails.grounding import ungrounded_numbers
 from opscompanion.guardrails.guardrail_rules import load_contracts, load_argument_contracts, load_section
 from opscompanion.tools.tool_registry import is_memory_tool
 from opscompanion.settings import enabled
@@ -177,6 +179,7 @@ _ARG_CONTRACTS = load_argument_contracts()
 _CITATION_CONTRACTS = load_section("citation_contracts")
 _SAVE_CONTRACTS = load_section("save_contracts")
 _CATEGORY_CONTRACTS = load_section("category_contracts")
+_ROW_CONTRACTS = load_section("row_contracts")
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -214,6 +217,35 @@ def _missing_categories(question: str, tool_refs: dict) -> list[str]:
     named = list(dict.fromkeys(CATEGORY_NAMED.findall(question or "")))
     used = " ".join(str((r.get("args") or {}).get("category", "")) for r in (tool_refs or {}).values()).lower()
     return [c for c in named if c.lower() not in used]
+
+
+# ROW_REPAIR: a table row that names an ID must carry figures from the tool result that
+# lists that ID, not from another tool's rows (q38/q39 turn 12: a supplier ranking padded
+# with sellers and figures from the reorder result).
+_ROW_ID = re.compile(r"\b[0-9a-f]{32}\b")
+_TABLE_RULE = re.compile(r"^\s*\|[\s:|\-]+\|?\s*$")
+
+
+def mismatched_rows(final_answer: str, tool_refs: dict, question: str = "") -> list[dict]:
+    """Table rows whose numbers are not in the result of the data tool that lists the
+    row's ID (nor in that call's arguments or the question). Same value matcher as the
+    numeric grounding check. [{"id", "tags", "numbers"}], one per row."""
+    data = {tag: r for tag, r in (tool_refs or {}).items() if not is_memory_tool(r.get("tool_name", ""))}
+    out = []
+    for line in (final_answer or "").splitlines():
+        if not line.lstrip().startswith("|") or _TABLE_RULE.match(line):
+            continue
+        ids = _ROW_ID.findall(line)
+        owners = sorted({tag for i in ids for tag, r in data.items() if i in str(r.get("content", ""))})
+        if not owners:
+            continue
+        sources = [question or ""]
+        for tag in owners:
+            sources += [str(data[tag].get("content", "")), json.dumps(data[tag].get("args") or {}, default=str)]
+        _, bad = ungrounded_numbers(_ROW_ID.sub(" ", line), sources)
+        if bad:
+            out.append({"id": ids[0], "tags": owners, "numbers": bad})
+    return out
 
 
 def _makes_save_claim(text: str) -> bool:
@@ -305,6 +337,13 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                     for cc in _CATEGORY_CONTRACTS:
                         result.contract_violations.append({"name": cc["name"], "repair": cc["repair"].render(
                             categories=", ".join(missing_cats))})
+            rows = mismatched_rows(final_answer, tool_refs, question)   # logged even with the switch off
+            span.set_attribute("evaluator.mismatched_rows", len(rows))
+            if rows and enabled("ROW_REPAIR"):
+                listed = "; ".join(f"{r['id']} ({', '.join('[' + t + ']' for t in r['tags'])}: "
+                                   f"{', '.join(r['numbers'][:4])})" for r in rows[:3])
+                for rc in _ROW_CONTRACTS:
+                    result.contract_violations.append({"name": rc["name"], "repair": rc["repair"].render(rows=listed)})
         except Exception as e:  # never let a broken check affect the answer
             logger.exception("[guardrails] verify_response failed: %s", e)
             span.set_attribute("evaluator.check_error", str(e))

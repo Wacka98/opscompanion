@@ -3,6 +3,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 from trace_metrics import pass_at_k, stability, turn_grounding
+from opscompanion.guardrails.guardrails import mismatched_rows
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
@@ -59,6 +60,7 @@ def main(path):
               f"{avg([turn_grounding(t)['score'] for t in turns])!s:>5}")
 
     review_numbers(recs)
+    review_rows(recs)
 
 
 def review_numbers(recs):
@@ -86,6 +88,33 @@ def review_numbers(recs):
     for (qid, mode, turn, bad), runs in sorted(groups.items()):
         print(f"  {qid} {mode:3} turn {turn:>2}, runs {','.join(map(str, sorted(runs)))}: {', '.join(bad)}")
 
+
+
+def review_rows(recs):
+    """Table rows whose figures are not in the tool result that lists the row's ID (the
+    ROW_REPAIR check), recomputed from the stored turns; identical flags across runs of
+    one turn are grouped. Not part of pass@1."""
+    answers, flagged = defaultdict(int), defaultdict(int)
+    groups = defaultdict(list)
+    for r in recs:
+        mode = "on" if r["thinking"] else "off"
+        for i, t in enumerate(r["turns"]):
+            if not t.get("tool_refs") or not t.get("final_answer"):
+                continue
+            answers[mode] += 1
+            rows = mismatched_rows(t["final_answer"], t["tool_refs"], t.get("turn_content", ""))
+            if rows:
+                flagged[mode] += 1
+                key = tuple(f"{x['id'][:8]} {'/'.join(x['tags'])}: {', '.join(x['numbers'][:3])}" for x in rows[:3])
+                groups[(r["id"], mode, i + 1, key)].append(r["run"])
+    print("\nRows to review: table rows whose figures are not in the tool result that lists "
+          "their ID (a review flag, not part of pass@1; turns count from 1)")
+    for mode in ("off", "on"):
+        if answers[mode]:
+            print(f"  thinking {mode:3}: {flagged[mode]} of {answers[mode]} answers flagged "
+                  f"({100 * flagged[mode] / answers[mode]:.1f}%)")
+    for (qid, mode, turn, rows), runs in sorted(groups.items()):
+        print(f"  {qid} {mode:3} turn {turn:>2}, runs {','.join(map(str, sorted(runs)))}: {'; '.join(rows)}")
 
 if __name__ == "__main__":
     p = Path(sys.argv[1]) if len(sys.argv) > 1 else sorted(RESULTS_DIR.glob("v2_*.jsonl"))[-1]

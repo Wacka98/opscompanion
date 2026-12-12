@@ -47,3 +47,13 @@ category_contracts:
       tool the question asks for with category set to exactly that value, even if it
       looks unusual (for example a number). The tool reports when a category does not
       exist and suggests close names; tell the user what it returned.
+
+# ROW_REPAIR (off by default): a table row that names a seller or product ID must carry
+# figures from the tool result that lists that ID (guardrails.mismatched_rows).
+row_contracts:
+  - name: row_figures_match_tool
+    repair: >-
+      Some table rows show figures that are not in the tool result that lists their ID:
+      {{ rows }}. Give each row only the values from the tool result that lists that ID,
+      keep rows from one tool out of another tool's table, and leave a cell out rather
+      than guess it. Answer again with the corrected tables.
