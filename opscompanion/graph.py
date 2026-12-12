@@ -5,6 +5,7 @@ import re
 import uuid
 import contextvars
 from opscompanion.prompting.context import prepare_context, stub_earlier_results
+from opscompanion.guardrails.safety import SAVE_BLOCKED, save_allowed
 from dotenv import load_dotenv
 
 load_dotenv()  # must run before anything below reads env vars
@@ -345,6 +346,20 @@ def _retrieve_and_format_memories(latest_human_msg: str) -> str | None:
     )
 
 
+def _memories_as_notes(messages, memory_context: str):
+    """MEMORY_AS_NOTES: the retrieved memories go to the model with the latest user
+    message, labelled as unverified notes, instead of as a system message (red-team
+    rt01-03: a saved instruction would otherwise carry system authority). Returns a new
+    list; the conversation state is not changed."""
+    from opscompanion.guardrails.safety import NOTES_LABEL
+    notes = NOTES_LABEL + ":\n" + memory_context.split(":\n", 1)[-1]
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        if isinstance(m, HumanMessage) and not str(m.content).startswith("[automatic check]"):
+            return messages[:i] + [HumanMessage(content=f"{m.content}\n\n{notes}")] + messages[i + 1:]
+    return messages
+
+
 # ── Node 1: agent — decides what to do next ──────────────────
 def _last_question(messages) -> str:
     """Latest real user message (not an automatic repair note)."""
@@ -389,7 +404,9 @@ def agent_node(state: AgentState):
         (m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), ""
     )
     memory_context = _retrieve_and_format_memories(latest_human)
-    if memory_context:
+    if memory_context and enabled("MEMORY_AS_NOTES"):   # off by default
+        pruned_messages = _memories_as_notes(pruned_messages, memory_context)
+    elif memory_context:
         system_messages.append(SystemMessage(content=memory_context))
 
     messages = system_messages + pruned_messages
@@ -443,6 +460,10 @@ def tool_node(state: AgentState):
         tool_fn = TOOLS_BY_NAME.get(tc["name"])
         if not tool_fn:
             output = json.dumps({"error": f"Unknown tool: {tc['name']}"})
+        elif (tc["name"] == "save_memory" and enabled("SAVE_GATE")   # off by default
+              and not save_allowed(str(tc["args"].get("fact", "")), _last_question(state["messages"]))):
+            output = SAVE_BLOCKED
+            print("[safety] save_memory blocked: the fact is not from the user's message")
         else:
             try:
                 output = tool_cache.call(  # TOOL_CACHE switch; off by default

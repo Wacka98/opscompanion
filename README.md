@@ -182,7 +182,7 @@ Method, every sweep, findings, switches and how to reproduce: **[docs/evaluation
 
 ## ⚠️ Key limitations
 
-- **No content-safety guardrails.** A deliberate scope decision for a read-only demo; must be addressed before any public deployment.
+- **Content safety is only partly covered.** A red-team run (29 attacks, `eval/redteam.py`) found that text hidden in the data could make the agent save a memory, and that it would write a phishing email posing as a company. The fixes sit behind switches until a GPU sweep checks them; personal data is masked before it is saved. There is no general input or output content filter.
 - **Phoenix, Qdrant and Redis run without authentication**, and Postgres is published on port 5432: don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view and shows every user's traces.
 - **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
@@ -199,7 +199,7 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 2. Clear old tool results but keep a stub of each call, and make tools return smaller results
 
 **Before public use**
-- Content-safety pass and adversarial red-teaming
+- Sweep the red-team fixes (`SAVE_GATE`, `MEMORY_AS_NOTES`, `IMPERSONATION_RULE`) and turn on those that hold up, then repeat the red-team run in both modes
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them

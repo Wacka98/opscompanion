@@ -33,6 +33,7 @@ def build_system_prompt(
         sales_velocity_wording=enabled("STOCK_DESC_V2"),
         context_ack=enabled("CONTEXT_ACK"),
         memory_recency=enabled("MEMORY_RECENCY"),
+        impersonation_rule=enabled("IMPERSONATION_RULE"),
     ).strip()
 
 

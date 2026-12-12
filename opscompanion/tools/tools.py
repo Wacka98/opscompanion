@@ -93,13 +93,17 @@ def search_memory(query_text: str) -> str:
                                   enabled("REFERENCE_QUERY"))
     if not hits:
         return "No relevant memories found."
+    label = ""
+    if enabled("MEMORY_AS_NOTES"):
+        from opscompanion.guardrails.safety import NOTES_LABEL
+        label = NOTES_LABEL + ".\n"
     if enabled("MEMORY_RECENCY"):
         dates = _memory_store.created_at_for(hits)
         hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
         from opscompanion.memory_store import format_recency
-        return "Relevant memories (newest first):\n" + format_recency(
+        return label + "Relevant memories (newest first):\n" + format_recency(
             hits, dates, tiebreak=enabled("RECENCY_TIEBREAK"))
-    return "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
+    return label + "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
 
 
 @tool
@@ -115,6 +119,9 @@ def save_memory(fact: str) -> str:
     with no other context later). Example: "User decided to hold off
     reordering 'ferramentas_jardim' until Q3 due to seasonal demand."
     """
+    if enabled("PII_MASK"):   # phone numbers, emails, CPF/CNPJ -> [phone], [email], [id]
+        from opscompanion.guardrails.safety import mask_pii
+        fact = mask_pii(fact)
     saved = _memory_store.add_memory_if_new(fact, session_id=SESSION_ID, source="explicit_save")
     if saved:
         return f"Saved to long-term memory: {fact}"
