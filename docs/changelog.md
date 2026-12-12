@@ -43,3 +43,4 @@ What has been built so far, oldest first. What's next is in the [README roadmap]
 - Runtime checks, log only: every data tool result against its output contract (ERROR span if broken), and numbers in each answer against the tool results (numeric grounding, a review flag in Phoenix)
 - Circuit breaker for Redis: after a timeout or connection error, Redis is skipped for 30 s, so a hung Redis gives the usual fail-closed and fail-open outcomes at once instead of a 2 s wait per call
 - Regional shares (`REGIONAL_SHARE`, off by default, a candidate for the next sweep): `get_regional_demand` gives each region's share of the whole category, with the tool description unchanged; the tool-result cache key now includes the switches that change a tool's result
+- 12 Dec sweeps: `head` 0.995 / 1.000 on the current code; `REGIONAL_SHARE` tried twice (`share`, `share2`) and parked, off: it fixed the RJ share but made the model invent a row in one long thread

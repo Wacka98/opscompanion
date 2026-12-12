@@ -28,6 +28,7 @@
 ## Data and tools
 
 - **📦 "Stockout risk" means sales velocity.** The dataset has no inventory levels. `check_stock_risk` ranks by units sold and groups by product, so a "category" figure is really the top product's volume. Rewording its description to say so made results worse (see [Experiments](evaluation.md#experiments-one-switch-at-a-time)), so the wording is unchanged.
+- **📍 Regional demand lists the top 10 regions only.** Asked for one region's share, the model can work one out from those 10 rows and get it wrong (RJ given as about 24% instead of 15%). `REGIONAL_SHARE` returns each region's true share but stays off: with it, the model invented a row in one long thread (see [evaluation](evaluation.md), Findings).
 - **🗄️ Olist-specific tools.** The tools assume the Olist schema and hard-coded thresholds (for example `>= 50` units for HIGH risk, `>= 10` orders per seller). Other datasets would need a schema adapter and their own `config/` files.
 
 ## App and deployment
