@@ -24,6 +24,7 @@ SWITCHES = {
     "TOOL_CACHE": False,
     "MODEL_FALLBACK": True,
     "REGIONAL_SHARE": False,
+    "OLD_RESULT_STUBS": False,
 }
 
 
