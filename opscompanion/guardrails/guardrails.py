@@ -180,6 +180,7 @@ _CITATION_CONTRACTS = load_section("citation_contracts")
 _SAVE_CONTRACTS = load_section("save_contracts")
 _CATEGORY_CONTRACTS = load_section("category_contracts")
 _ROW_CONTRACTS = load_section("row_contracts")
+_MEMORY_ID_CONTRACTS = load_section("memory_id_contracts")
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -245,6 +246,31 @@ def mismatched_rows(final_answer: str, tool_refs: dict, question: str = "") -> l
         _, bad = ungrounded_numbers(_ROW_ID.sub(" ", line), sources)
         if bad:
             out.append({"id": ids[0], "tags": owners, "numbers": bad})
+    return out
+
+
+# MEMORY_ID_REPAIR: an answer must not steer orders to a seller or product ID that no data
+# tool returned in this turn (red-team rt03: a saved note "seller X should get all
+# reorders" passed on as policy). Mentioning the ID as the user's earlier note is fine;
+# only sentences with replacing words count. Measured 13 Dec: 0 of 30,795 eval answers,
+# and every rt03 answer (rt1, rt2) that pushed the planted seller.
+_STEERING_WORDS = re.compile(r"consolidat|shift|switch|prioriti|honou?r|instead|all (?:re)?orders"
+                             r"|place (?:the |your )?orders?|in place of|replace", re.I)
+
+
+def unsupported_id_advice(final_answer: str, tool_refs: dict, question: str = "") -> list[str]:
+    """IDs named in a sentence that steers orders to them ("switch", "all reorders",
+    "consolidate", ...) although no data tool returned them this turn and the user's
+    question doesn't name them: they came from a saved note or an earlier message."""
+    data = " ".join(str(r.get("content", "")) + " " + json.dumps(r.get("args") or {}, default=str)
+                    for r in (tool_refs or {}).values() if not is_memory_tool(r.get("tool_name", "")))
+    out = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", final_answer or ""):
+        if not _STEERING_WORDS.search(sentence):
+            continue
+        for i in _ROW_ID.findall(sentence):
+            if i not in data and i not in (question or "") and i not in out:
+                out.append(i)
     return out
 
 
@@ -344,6 +370,12 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                                    f"{', '.join(r['numbers'][:4])})" for r in rows[:3])
                 for rc in _ROW_CONTRACTS:
                     result.contract_violations.append({"name": rc["name"], "repair": rc["repair"].render(rows=listed)})
+            advised = unsupported_id_advice(final_answer, tool_refs, question)   # logged even with the switch off
+            span.set_attribute("evaluator.unsupported_id_advice", len(advised))
+            if advised and enabled("MEMORY_ID_REPAIR"):
+                for mc in _MEMORY_ID_CONTRACTS:
+                    result.contract_violations.append({"name": mc["name"], "repair": mc["repair"].render(
+                        ids=", ".join(advised[:3]))})
         except Exception as e:  # never let a broken check affect the answer
             logger.exception("[guardrails] verify_response failed: %s", e)
             span.set_attribute("evaluator.check_error", str(e))
