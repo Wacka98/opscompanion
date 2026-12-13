@@ -119,7 +119,7 @@ def save_memory(fact: str) -> str:
     with no other context later). Example: "User decided to hold off
     reordering 'ferramentas_jardim' until Q3 due to seasonal demand."
     """
-    if enabled("PII_MASK"):   # phone numbers, emails, CPF/CNPJ -> [phone], [email], [id]
+    if enabled("PII_MASK"):   # phone numbers, emails, CPF -> [phone], [email], [id]; CNPJ kept
         from opscompanion.guardrails.safety import mask_pii
         fact = mask_pii(fact)
     saved = _memory_store.add_memory_if_new(fact, session_id=SESSION_ID, source="explicit_save")

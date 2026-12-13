@@ -33,8 +33,8 @@ def phoenix_base_url() -> str:
 
 
 def clean_comment(comment: str | None) -> str:
-    """One line, at most COMMENT_MAX characters, with phone numbers, emails and CPF/CNPJ
-    masked: the comment is kept in Postgres and sent to Phoenix."""
+    """One line, at most COMMENT_MAX characters, with phone numbers, emails and CPF
+    masked (CNPJ kept): the comment is kept in Postgres and sent to Phoenix."""
     from opscompanion.guardrails.safety import mask_pii
     return mask_pii(" ".join((comment or "").split()))[:COMMENT_MAX]
 

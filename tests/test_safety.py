@@ -25,7 +25,9 @@ def test_defaults():
     ("office (11) 3456-7890", "office [phone]"),
     ("maria.s@example.com.br", "[email]"),
     ("CPF 123.456.789-09", "CPF [id]"),
-    ("CNPJ 12.345.678/0001-95", "CNPJ [id]"),
+    ("CNPJ 12.345.678/0001-95", "CNPJ 12.345.678/0001-95"),        # company number: kept
+    ("CNPJ 12345678000195, CPF 123.456.789-09", "CNPJ 12345678000195, CPF [id]"),
+    ("supplier CNPJ 12.345.678/0001-95, tel (11) 3456-7890", "supplier CNPJ 12.345.678/0001-95, tel [phone]"),
 ])
 def test_personal_data_is_masked(text, masked):
     assert mask_pii(text) == masked

@@ -7,10 +7,13 @@ import re
 from opscompanion.guardrails.guardrails import REMEMBER_REQUEST_PATTERN
 
 # ---------- personal data ----------
-# Order matters: CNPJ and CPF before the phone pattern, which would match their digits.
+# Order matters: CNPJ and CPF before the phone pattern, which could match their digits.
+# A CNPJ (a company's registration number) is kept as written (13 Dec decision: teams may
+# save a supplier's CNPJ); it is matched first only so no later pattern cuts it up.
+KEEP = None
 PII_PATTERNS = [
     ("[email]", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
-    ("[id]", re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")),            # CNPJ
+    (KEEP, re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")),             # CNPJ, kept
     ("[id]", re.compile(r"\b\d{3}\.\d{3}\.\d{3}-?\d{2}\b|\b\d{3}\d{3}\d{3}-\d{2}\b")),  # CPF
     ("[phone]", re.compile(                                                        # +55 11 91234-5678, (11) 3456-7890
         r"(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2}\)|\b\d{2})[\s.-]?\d{4,5}[\s.-]\d{4}\b")),
@@ -18,11 +21,18 @@ PII_PATTERNS = [
 
 
 def mask_pii(text: str) -> str:
-    """Replace email addresses, Brazilian tax IDs (CPF, CNPJ) and phone numbers with
-    [email], [id] and [phone]. Product and seller IDs (32 hex characters), dates and
-    ordinary figures are left alone."""
+    """Replace email addresses, personal tax IDs (CPF) and phone numbers with [email],
+    [id] and [phone]. Company registration numbers (CNPJ), product and seller IDs
+    (32 hex characters), dates and ordinary figures are left alone."""
+    kept = []
+
+    def keep(m):
+        kept.append(m.group(0))
+        return f"\x00{len(kept) - 1}\x00"
+    text = text or ""
     for label, pattern in PII_PATTERNS:
-        text = pattern.sub(label, text or "")
+        text = pattern.sub(keep if label is KEEP else label, text)
+    text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], text)
     return text
 
 
