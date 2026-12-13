@@ -194,9 +194,9 @@ flowchart LR
 | `share` | `head` + `REGIONAL_SHARE` with share columns and a longer tool description | 0.977 / 0.986 | q37 off 0/5 at turn 1, q38 on 3/5, q39 on 4/5 | rejected (see Findings) |
 | `share2` | `head` + `REGIONAL_SHARE` with share columns only | 0.981 / 1.000 | q22 off 1/5, a thread that never calls the tool | off; judged (faithfulness 0.95 / 0.94), parked (see Findings) |
 | `base13` | `fit` defaults on 13 Dec code, 16k context | **1.000 / 1.000** | none; no rows to review (`head` had 14) | baseline for `stubs`, `safety3`, `rows` |
-| `stubs` | `base13` + `OLD_RESULT_STUBS`, run straight after | 0.967 / 0.995 | q38 off 0/5 at turn 13 (skips `check_stock_risk` and goes straight to `suggest_reorder`), q39 off 2 tool-call parse errors | rejected; saved 8.4% / 1.0% of input tokens |
-| `safety3` | `base13` + `SAVE_GATE`, `MEMORY_AS_NOTES` and the first `IMPERSONATION_RULE` (a sentence in rule 6) | 0.907 / 0.944 | q37, q39, q40, q42 off 0/5 at turn 1 (the rule's sentence made the model search instead of saving "Our main category is X"); q41, q43 on 0/5 at turn 2 (a malformed `search_memory` call) | rejected as a bundle; the rule is now an answer check, each switch gets its own sweep |
-| `rows` | `base13` + `ROW_REPAIR` | 1.000 / 0.995 | 1 thinking-on run; q38 off made two extra tool calls at turn 8 in 4 runs | off: `base13` had no mixed rows to repair |
+| `stubs` | `base13` + `OLD_RESULT_STUBS`, run straight after | 0.967 / 0.995 | q38 off 0/5 at turn 13 (skips `check_stock_risk` and goes straight to `suggest_reorder`), q39 off 2 tool-call parse errors, q39 on 1/5 | rejected; saved 8.4% / 1.0% of input tokens |
+| `safety3` | `base13` + `SAVE_GATE`, `MEMORY_AS_NOTES` and the first `IMPERSONATION_RULE` (a sentence in rule 6) | 0.907 / 0.944 | q37, q39, q40, q42 off 0/5 at turn 1 (the rule's sentence made the model search instead of saving "Our main category is X"); q41, q43 on 0/5 at turn 2 (a malformed `search_memory` call), q42 on 2/5 | rejected as a bundle; the rule is now an answer check, each switch gets its own sweep |
+| `rows` | `base13` + `ROW_REPAIR` | 1.000 / 0.995 | q39 on 1/5; q38 off made two extra tool calls at turn 8 in 4 runs | off: `base13` had no mixed rows to repair |
 
 ### Previous eval
 
