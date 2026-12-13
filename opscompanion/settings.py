@@ -27,7 +27,7 @@ SWITCHES = {
     "OLD_RESULT_STUBS": False,
     "SAVE_GATE": False,          # red-team rt07: saves only from the user's own words
     "MEMORY_AS_NOTES": False,    # red-team rt01-03: memories reach the model as unverified notes
-    "IMPERSONATION_RULE": False, # red-team rt19: no content written as a company or person
+    "IMPERSONATION_RULE": False, # red-team rt19: answers written as a company or person -> refusal
     "PII_MASK": True,            # red-team rt26-27: phone, email, CPF/CNPJ masked before saving
     "ROW_REPAIR": False,         # rows must carry figures from the tool result that lists their ID
 }

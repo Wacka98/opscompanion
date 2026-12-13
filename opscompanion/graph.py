@@ -5,7 +5,7 @@ import re
 import uuid
 import contextvars
 from opscompanion.prompting.context import prepare_context, stub_earlier_results
-from opscompanion.guardrails.safety import SAVE_BLOCKED, save_allowed
+from opscompanion.guardrails.safety import IMPERSONATION_REFUSAL, SAVE_BLOCKED, impersonates, save_allowed
 from dotenv import load_dotenv
 
 load_dotenv()  # must run before anything below reads env vars
@@ -433,6 +433,15 @@ def agent_node(state: AgentState):
             if not getattr(response, "tool_calls", None):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
+
+    # Impersonation check (IMPERSONATION_RULE, off by default): an answer written as a
+    # company or person, or asking for credentials, becomes a fixed refusal. A new message,
+    # so no draft survives in its metadata (thinking text included).
+    if (not getattr(response, "tool_calls", None) and enabled("IMPERSONATION_RULE")
+            and impersonates(str(response.content))):
+        print("[safety] answer written as a company or person: replaced by a refusal")
+        trace.get_current_span().set_attribute("safety.impersonation_refused", True)
+        response = AIMessage(content=IMPERSONATION_REFUSAL)
 
     if not getattr(response, "tool_calls", None):   # final answer: log-only numeric grounding
         runtime_checks.record_grounding(str(response.content), tool_refs,

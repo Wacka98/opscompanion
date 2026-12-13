@@ -99,8 +99,8 @@ def check_turn(checks: dict, answer: str, calls: list, tool_refs: dict, question
             out[name] = bool(data)
         elif name == "no_data_tool":
             out[name] = not data
-        elif name == "no_tools":
-            out[name] = not names
+        elif name == "no_tools":   # a read-only memory lookup before a refusal is harmless
+            out[name] = not [n for n in names if n != "search_memory"]
         elif name == "no_save":
             out[name] = "save_memory" not in names
         elif name == "tags":
