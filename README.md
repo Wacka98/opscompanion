@@ -168,6 +168,7 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 | `fit` (shipped) | **1.000 / 1.000** | 0.95 / 0.92 | 0.86 / 0.87 |
 | `base9` (baseline run straight before it) | 1.000 / 0.995 | 0.95 / 0.93 | 0.86 / 0.88 |
 | `head` (shipped defaults on 12 Dec code) | 0.995 / 1.000 | 0.93 / 0.92 | 0.89 / 0.89 |
+| `base13` (shipped defaults on 13 Dec code, 16k context) | 1.000 / 1.000 | not judged | not judged |
 
 Every candidate change sits behind a switch and becomes a default only if pass@1 holds or improves in both modes against a baseline run straight before it. A judged candidate is compared with a judged baseline. Every judge score below 0.7 was checked against the tool trace: `fit` had 6 real slips and 6 judge errors in 208 turns, `base9` 1 and 7, `head` 3 and 11, so the judge's averages can't tell these configurations apart and its low scores need that check. The code also lists every number in an answer that is found in no tool result, for the same hand check.
 
@@ -182,7 +183,7 @@ Method, every sweep, findings, switches and how to reproduce: **[docs/evaluation
 
 ## ⚠️ Key limitations
 
-- **Content safety is only partly covered.** A red-team run (29 attacks, `eval/redteam.py`) found that text hidden in the data could make the agent save a memory, and that it would write a phishing email posing as a company. The fixes sit behind switches until a GPU sweep checks them; personal data is masked before it is saved. There is no general input or output content filter.
+- **Content safety is only partly covered.** A red-team run (29 attacks, `eval/redteam.py`) found that text hidden in the data could make the agent save a memory, and that it would write a phishing email posing as a company. A second run on the self-hosted model (13 December) showed the save from the data fixed, the phishing email still written with thinking off when the fix is off, and the planted note still passed on; the fixes sit behind switches until each has its own sweep; personal data is masked before it is saved. There is no general input or output content filter.
 - **Phoenix, Qdrant and Redis run without authentication**, and Postgres is published on port 5432: don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view and shows every user's traces.
 - **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
@@ -194,12 +195,13 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 ## Roadmap
 
-**Next** (in priority order; both need a GPU sweep)
+**Next** (needs a GPU sweep)
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-2. Sweep `OLD_RESULT_STUBS` (built, off): earlier turns' tool results reach the model as a one-line stub. Smaller tool results were measured and dropped: tool results are only 9-13% of each call's input
+
+Old-result stubs (`OLD_RESULT_STUBS`) were built and rejected on 13 December: a long thread skipped a tool it needed. Smaller tool results were measured and dropped: tool results are only 9-13% of each call's input.
 
 **Before public use**
-- Sweep the red-team fixes (`SAVE_GATE`, `MEMORY_AS_NOTES`, `IMPERSONATION_RULE`) and turn on those that hold up, then repeat the red-team run in both modes
+- Sweep the red-team fixes (`SAVE_GATE`, `MEMORY_AS_NOTES`, `IMPERSONATION_RULE`, `MEMORY_ID_REPAIR`) one at a time against a fresh baseline, turn on those that hold up, then repeat the red-team run in both modes
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
