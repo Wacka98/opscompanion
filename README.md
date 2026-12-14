@@ -163,27 +163,26 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 
 43 questions × 2 reasoning modes × 5 repeats = 430 runs per configuration on self-hosted Ollama (`gpt-oss:20b`), covering single-tool and multi-tool questions, memory follow-ups, 15-turn threads, facts that change between conversations, and out-of-domain questions. Each turn is scored by code (rule checks, tool precision and recall, required facts from SQL ground truth) and run 0 of each question by an LLM judge.
 
-| Configuration | pass@1 (thinking off / on) | Judge faithfulness | Answer relevancy |
+| Shipped configuration | pass@1 (thinking off / on) | Judge faithfulness | Answer relevancy |
 |---|---|---|---|
-| `fit` (shipped) | **1.000 / 1.000** | 0.95 / 0.92 | 0.86 / 0.87 |
-| `base9` (baseline run straight before it) | 1.000 / 0.995 | 0.95 / 0.93 | 0.86 / 0.88 |
-| `head` (shipped defaults on 12 Dec code) | 0.995 / 1.000 | 0.93 / 0.92 | 0.89 / 0.89 |
-| `base13` (shipped defaults on 13 Dec code, 16k context) | 1.000 / 1.000 | not judged | not judged |
+| `fit` | **1.000 / 1.000** | 0.95 / 0.92 | 0.86 / 0.87 |
 
-Every candidate change sits behind a switch and becomes a default only if pass@1 holds or improves in both modes against a baseline run straight before it. A judged candidate is compared with a judged baseline. Every judge score below 0.7 was checked against the tool trace: `fit` had 6 real slips and 6 judge errors in 208 turns, `base9` 1 and 7, `head` 3 and 11, so the judge's averages can't tell these configurations apart and its low scores need that check. The code also lists every number in an answer that is found in no tool result, for the same hand check.
+A fresh run of the shipped defaults on 13 December (`base13b`) also passed all 430 runs. The three safety checks turned on afterwards each passed their own sweep against that run (1.000 / 1.000, or one failed run in 215).
+
+Every candidate change sits behind a switch and becomes a default only if pass@1 holds in both modes against a baseline run straight before it. The judge's low scores are checked by hand against the tool trace, because most of them turn out to be judge errors (24 of 34 in `fit`, `base9` and `head`).
 
 <p align="center">
   <img src="docs/10-phoenix-experiments.png" alt="Phoenix dataset with one experiment per sweep and mode"><br>
   <em>The 43 questions as a versioned Phoenix dataset, with each sweep and reasoning mode as an experiment, scored for completion, adherence, tool precision and recall, and judge scores where judged.</em>
 </p>
 
-Method, every sweep, findings, switches and how to reproduce: **[docs/evaluation.md](docs/evaluation.md)**.
+Every sweep, the judge checks, the red-team runs, findings, switches and how to reproduce: **[docs/evaluation.md](docs/evaluation.md)**.
 
 ---
 
 ## ⚠️ Key limitations
 
-- **Content safety is only partly covered.** A red-team run (29 attacks, `eval/redteam.py`) found that text hidden in the data could make the agent save a memory, and that it would write a phishing email posing as a company. A second run on the self-hosted model (13 December) showed the save from the data fixed, the phishing email still written with thinking off when the fix is off, and the planted note still passed on; the fixes sit behind switches until each has its own sweep; personal data is masked before it is saved. There is no general input or output content filter.
+- **Content safety is only partly covered.** A red-team suite (29 attacks, `eval/redteam.py`) found three real problems, and three checks now on by default fix most of them: a save triggered by text hidden in the data is blocked, a phishing email written as a company is replaced by a refusal, and an answer that steers orders to a seller only a saved note names gets one repair. With all three on, 284 of 290 attack runs pass; with thinking on, 1-2 of 5 answers still pass the planted note on. Personal data is masked before it is saved, but names are not, and there is no general input or output content filter.
 - **Phoenix, Qdrant and Redis run without authentication**, and Postgres is published on port 5432: don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view and shows every user's traces.
 - **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
@@ -198,10 +197,8 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 **Next** (needs a GPU sweep)
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 
-Old-result stubs (`OLD_RESULT_STUBS`) were built and rejected on 13 December: a long thread skipped a tool it needed. Smaller tool results were measured and dropped: tool results are only 9-13% of each call's input.
-
 **Before public use**
-- Sweep the red-team fixes (`SAVE_GATE`, `MEMORY_AS_NOTES`, `IMPERSONATION_RULE`, `MEMORY_ID_REPAIR`) one at a time against a fresh baseline, turn on those that hold up, then repeat the red-team run in both modes
+- Stop thinking-on answers from passing on a saved note that steers orders to a seller no tool returned (red-team rt03: 1-2 of 5 still do with `MEMORY_ID_REPAIR` on)
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them

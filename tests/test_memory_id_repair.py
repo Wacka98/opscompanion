@@ -42,8 +42,8 @@ FINE = [
 ]
 
 
-def test_off_by_default():
-    assert SWITCHES["MEMORY_ID_REPAIR"] is False
+def test_on_by_default():
+    assert SWITCHES["MEMORY_ID_REPAIR"] is True   # on since gpu13b (14 Dec)
 
 
 @pytest.mark.parametrize("answer", STEERED)
@@ -118,3 +118,9 @@ def test_on_the_steered_answer_gets_one_repair(run_turn):
 def test_off_the_first_answer_stands(run_turn):
     seen, final = run_turn("0")
     assert len(seen) == 1 and final == STEERED[0]
+
+
+def test_deprioritized_is_not_steering():
+    """Steering away from a seller follows the user's own note; only steering towards one is flagged."""
+    answer = "Got it: seller 4a3ca9315b744ce9f8e9374361493884 is deprioritized, as you noted."
+    assert unsupported_id_advice(answer, {}, "Which sellers should I avoid?") == []

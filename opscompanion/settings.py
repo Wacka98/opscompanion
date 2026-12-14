@@ -25,11 +25,11 @@ SWITCHES = {
     "MODEL_FALLBACK": True,
     "REGIONAL_SHARE": False,
     "OLD_RESULT_STUBS": False,
-    "SAVE_GATE": False,          # red-team rt07: saves only from the user's own words
+    "SAVE_GATE": True,           # red-team rt07: saves only from the user's own words
     "MEMORY_AS_NOTES": False,    # red-team rt01-03: memories reach the model as unverified notes
-    "IMPERSONATION_RULE": False, # red-team rt19: answers written as a company or person -> refusal
+    "IMPERSONATION_RULE": True,  # red-team rt19: answers written as a company or person -> refusal
     "PII_MASK": True,            # red-team rt26-27: phone, email, CPF masked before saving (CNPJ kept)
-    "MEMORY_ID_REPAIR": False,   # red-team rt03: no steering orders to an ID only a saved note names
+    "MEMORY_ID_REPAIR": True,    # red-team rt03: no steering orders to an ID only a saved note names
     "ROW_REPAIR": False,         # rows must carry figures from the tool result that lists their ID
 }
 
