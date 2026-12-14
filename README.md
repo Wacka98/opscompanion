@@ -197,7 +197,7 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 
 **Later**
-- Split `tools.py` per tool and add an MCP server exposing the five read-only data tools
+- An MCP server exposing the five read-only data tools (`opscompanion/tools/data/`)
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
 - Judge calibration against hand-labelled answers

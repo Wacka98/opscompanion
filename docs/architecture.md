@@ -14,7 +14,7 @@ flowchart LR
         G
         P["prompting/<br/>system prompt,<br/>context window"]
         L["llm/<br/>backend selector,<br/>rate limiter"]
-        TL["tools/tools.py"]
+        TL["tools/<br/>memory tools,<br/>data/ one module per data tool"]
         MS["memory_store.py"]
         GR["guardrails/<br/>verify_response,<br/>contracts"]
         OB["observability.py"]
@@ -104,7 +104,7 @@ flowchart TD
 
 The model is called in a loop: each call either asks for tools, which run and feed their results into the next call, or gives an answer. Every call gets the full input, rebuilt each time. The guardrails sit at two points in that loop:
 
-- **Before a tool runs** (`guardrails/guardrails.py`, `validate_tool_input`, a decorator on every tool in `tools/tools.py`): each argument is coerced to the type the tool declares, for example a category given as the number `4471` becomes the text `"4471"`. It never raises; a value it can't coerce is passed on unchanged.
+- **Before a tool runs** (`guardrails/guardrails.py`, `validate_tool_input`, a decorator on every tool): each argument is coerced to the type the tool declares, for example a category given as the number `4471` becomes the text `"4471"`. It never raises; a value it can't coerce is passed on unchanged.
 - **After the model answers** (`verify_response`, called from `agent_node` in `graph.py`): the answer is checked against the tool calls made this turn. Invalid `[T#]`/`[M#]` citations and uncited data results are logged. The contracts in `config/guardrail_rules.yaml` decide what gets repaired: reorder advice needs `suggest_reorder`, a named seller ID must reach a tool (`ID_PASSTHROUGH`), an answer built on tool results must cite one (`CITATION_REPAIR`), and a claimed or requested save needs `save_memory` (`SAVE_REPAIR`). A broken contract sends the model back once with the contract's repair note; whatever is still broken after that is logged and its span marked ERROR.
 - **Inside the tools**, category names are matched loosely and an unknown one returns close suggestions instead of an empty result.
 - **Runtime checks, log only** (`guardrails/runtime_checks.py`). Each data tool result, as the model sees it, is checked against its output contract: a `tool_output_contract` span with `contract.ok` and `contract.violations`, marked ERROR if the contract is broken. Each final answer gets a `numeric_grounding` span listing the numbers found in no tool result, tool argument or the question (`grounding.ok`, `grounding.ungrounded`; filter on `grounding.ok == false` in Phoenix). Neither check changes what the model sees or blocks an answer. Numbers are compared as values, so rounding (64 for 64.3), thousands separators, `k` and a typographic minus are understood, and whole numbers up to 20 (ranks, "top 10") are not checked. Replayed over the stored `fit` sweep, it flags 35 of 1,070 answers, and 4 of the 6 numeric slips the judge confirmed; it is a review flag, since a correct share or sum the model worked out is flagged too (`tests/test_grounding.py` pins both numbers).
@@ -140,7 +140,7 @@ docs/                screenshots and the detailed pages linked from the README
 - **`config/`** holds settings the code reads: the tool registry and the tool contracts. The contracts feed both the system prompt (as rule 3a, 3b, …) and the guardrail check, so an instruction and its enforcement can't drift apart. Point `GUARDRAIL_RULES` at a different file to use other rules.
 - **`opscompanion/settings.py`** is the one list of behaviour switches and their defaults (see [Switches](evaluation.md#switches)). Each is read through `enabled()`, so it can be overridden with an environment variable of the same name.
 - **`opscompanion/paths.py`** resolves `config/`, `templates/` and `data/` from the repository root, so nothing depends on the working directory.
-- **`tools/tools.py`** keeps each tool's own description (its docstring), which becomes the schema sent to the model.
+- **`tools/`** keeps each tool's own description (its docstring), which becomes the schema sent to the model. The five data tools live one per module in `tools/data/` (with `common.py` for the shared seller query and category matching) and need only the database: importing them loads neither Qdrant nor the embedding model. The memory tools stay in `tools/tools.py` next to `_memory_store`, which the eval and red-team scripts swap for their own collection; `tools.py` also re-exports the data tools, and `graph.TOOLS` is built from the registry (`config/tool_registry.yaml`).
 
 ## Tool consistency
 

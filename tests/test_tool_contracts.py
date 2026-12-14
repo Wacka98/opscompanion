@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage
 
 import opscompanion.graph as graph_module
 from opscompanion.tools import tools as T
+from opscompanion.tools.data import regional_demand
 from opscompanion.tools.contracts import ROW_MODELS, check_output
 
 DATA_TOOLS = {"check_stock_risk", "get_delivery_performance", "analyze_supplier_quality",
@@ -115,7 +116,7 @@ def test_unknown_category_suggests_close_matches(fixture_db):
 def test_tool_errors_reach_the_model_as_error_replies(fixture_db, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("database is locked")
-    monkeypatch.setattr(T, "query", boom)
+    monkeypatch.setattr(regional_demand, "query", boom)   # the tool's own module reads it
     call = {"name": "get_regional_demand", "args": {}, "id": "c1", "type": "tool_call"}
     out = graph_module.tool_node({"messages": [AIMessage(content="", tool_calls=[call])]})
     content = out["tool_refs"]["T1"]["content"]
