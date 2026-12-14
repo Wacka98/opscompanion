@@ -1,8 +1,10 @@
-# Tool registry: one entry per agent tool, in system-prompt order.
+# Tool registry: one entry per agent tool, in system-prompt order. The agent binds them
+# memory tools first, then data tools (tool_registry.bind_order; the tool schema snapshot
+# fails if that order changes, since it reaches the model).
 #   kind     data (cited [T#]) or memory (cited [M#])
 #   summary  one-line description in the system prompt's tool list
 #   summary_sales_velocity  wording used when STOCK_DESC_V2=1
-# test/test_tool_registry.py checks this matches the tools the agent binds.
+# tests/test_tool_registry.py checks the agent binds exactly these.
 tools:
   - name: check_stock_risk
     kind: data

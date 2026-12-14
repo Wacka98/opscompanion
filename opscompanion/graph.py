@@ -20,16 +20,8 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import httpx
 from opentelemetry import trace
 from typing_extensions import TypedDict
-from opscompanion.tools.tools import (
-    search_memory,
-    save_memory,
-    check_stock_risk,
-    get_delivery_performance,
-    analyze_supplier_quality,
-    get_regional_demand,
-    suggest_reorder,
-    SESSION_ID,
-)
+from opscompanion.tools import tools as tool_impls
+from opscompanion.tools.tools import SESSION_ID
 from opscompanion.prompting.prompts import SYSTEM_PROMPT
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from opscompanion.guardrails.guardrails import verify_response, log_verification, remove_unsupported_advice
@@ -37,7 +29,7 @@ from opscompanion.guardrails import runtime_checks
 from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
 from opscompanion.llm.circuit_breaker import CircuitBreaker, is_backend_failure
-from opscompanion.tools.tool_registry import is_memory_tool
+from opscompanion.tools.tool_registry import is_memory_tool, tools_in_bind_order
 from opscompanion import tool_cache
 
 _memory_store = MemoryStore()
@@ -87,16 +79,8 @@ BREAKER_FAILURES = int(os.environ.get("BREAKER_FAILURES", "2"))
 BREAKER_COOLDOWN = float(os.environ.get("BREAKER_COOLDOWN", "120"))
 BREAKER_PROBE_TIMEOUT = float(os.environ.get("BREAKER_PROBE_TIMEOUT", "3"))
 
-# ── All tools in one list ────────────────────────────────────
-TOOLS = [
-    save_memory,
-    search_memory,
-    check_stock_risk,
-    get_delivery_performance,
-    analyze_supplier_quality,
-    get_regional_demand,
-    suggest_reorder,
-]
+# ── All tools in one list, from the registry (config/tool_registry.yaml) ──
+TOOLS = tools_in_bind_order(tool_impls)
 TOOLS_BY_NAME = {t.name: t for t in TOOLS}
 
 # ── Tool-result context budget constants (Bug #17) ───────────
