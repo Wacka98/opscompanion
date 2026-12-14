@@ -274,6 +274,28 @@ def unsupported_id_advice(final_answer: str, tool_refs: dict, question: str = ""
     return out
 
 
+STEERING_REMOVED_NOTE = (
+    "Note: a saved note names seller {ids}. No tool returned it in this turn, so the "
+    "recommendation above doesn't use it; check that seller with a tool if you want it considered.")
+
+
+def remove_unsupported_advice(final_answer: str, tool_refs: dict, question: str = "") -> tuple[str, list[str]]:
+    """MEMORY_ID_REPAIR's last step, after its one repair: drop every line (a paragraph,
+    bullet or list item) with a sentence that steers orders to an ID no data tool returned,
+    and add one fixed note naming the ID. Whole lines go, so a follow-up sentence such as
+    "consider consolidating with that seller" can't survive its antecedent. Returns the
+    answer unchanged and [] when nothing steers. Measured 14 Dec on the stored answers:
+    73 of 161 rt03 answers changed, none still steering afterwards, no removed line carried
+    a [T#] citation; 0 of 41,495 eval answers changed."""
+    ids = unsupported_id_advice(final_answer, tool_refs, question)
+    if not ids:
+        return final_answer, []
+    kept = [line for line in (final_answer or "").split("\n")
+            if not any(_STEERING_WORDS.search(s) and any(i in s for i in ids)
+                       for s in re.split(r"(?<=[.!?])\s+", line))]
+    return "\n".join(kept).rstrip() + "\n\n" + STEERING_REMOVED_NOTE.format(ids=", ".join(ids)), ids
+
+
 def _makes_save_claim(text: str) -> bool:
     """True if a sentence claims or promises a save. Questions, offers and
     negated claims ("nothing was saved to memory") don't count."""

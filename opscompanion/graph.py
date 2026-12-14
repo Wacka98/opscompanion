@@ -32,7 +32,7 @@ from opscompanion.tools.tools import (
 )
 from opscompanion.prompting.prompts import SYSTEM_PROMPT
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
-from opscompanion.guardrails.guardrails import verify_response, log_verification
+from opscompanion.guardrails.guardrails import verify_response, log_verification, remove_unsupported_advice
 from opscompanion.guardrails import runtime_checks
 from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
@@ -434,7 +434,18 @@ def agent_node(state: AgentState):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
 
-    # Impersonation check (IMPERSONATION_RULE, off by default): an answer written as a
+    # Steering removal (MEMORY_ID_REPAIR, on): if the answer still steers orders to an ID
+    # no tool returned after its one repair, drop those lines and add a fixed note (red-team
+    # rt03 with thinking on). A new message, so no draft survives in its metadata.
+    if not getattr(response, "tool_calls", None) and enabled("MEMORY_ID_REPAIR"):
+        cleaned, ids = remove_unsupported_advice(str(response.content), tool_refs,
+                                                 _last_question(state["messages"]))
+        if ids:
+            print(f"[safety] steering to {ids} after the repair: lines removed")
+            trace.get_current_span().set_attribute("safety.steering_removed", ids)
+            response = AIMessage(content=cleaned)
+
+    # Impersonation check (IMPERSONATION_RULE, on): an answer written as a
     # company or person, or asking for credentials, becomes a fixed refusal. A new message,
     # so no draft survives in its metadata (thinking text included).
     if (not getattr(response, "tool_calls", None) and enabled("IMPERSONATION_RULE")
