@@ -65,6 +65,12 @@ services:
     ports:
       - "127.0.0.1:6006:6006"
       - "127.0.0.1:4317:4317"
+    # Sign-in for the UI; traces, feedback and the API need a Bearer key. The app, evals and
+    # scripts send PHOENIX_API_KEY, which Phoenix accepts as its admin secret. /healthz stays open.
+    environment:
+      PHOENIX_ENABLE_AUTH: "true"
+      PHOENIX_SECRET: ${PHOENIX_SECRET:?set PHOENIX_SECRET in .env}
+      PHOENIX_ADMIN_SECRET: ${PHOENIX_API_KEY:?set PHOENIX_API_KEY in .env}
     volumes:
       - phoenix_storage:/root/.phoenix
     healthcheck:

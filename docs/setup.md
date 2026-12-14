@@ -16,10 +16,10 @@ The Docker container mounts `./data` read-only, so `data/olist.db` must exist on
 
 ## Session secret (both options)
 
-Staying signed in across reloads needs a secret of at least 32 characters in `.env`. Without one the app still works, but every reload signs you out. After `cp .env.example .env`, this adds one, first making sure `.env` ends with a newline so the new line isn't glued onto the last one:
+Staying signed in across reloads needs a secret of at least 32 characters in `.env`. Without one the app still works, but every reload signs you out. After `cp .env.example .env`, this sets one: it replaces the `SESSION_SECRET=` placeholder line, or adds a line (first making sure `.env` ends with a newline, so it isn't glued onto the last one) if there is none:
 
 ```bash
-python3 -c "import pathlib, secrets; p = pathlib.Path('.env'); t = p.read_text(); p.write_text(t + ('' if t.endswith(chr(10)) else chr(10)) + 'SESSION_SECRET=' + secrets.token_urlsafe(48) + chr(10))"
+python3 -c "import pathlib, re, secrets; p = pathlib.Path('.env'); t = p.read_text(); line = 'SESSION_SECRET=' + secrets.token_urlsafe(48); u = re.sub(r'(?m)^SESSION_SECRET=.*$', lambda m: line, t, count=1); p.write_text(u if u != t else t + ('' if t.endswith(chr(10)) else chr(10)) + line + chr(10))"
 ```
 
 Keep it out of git and out of chats. Changing it signs everyone out.
@@ -29,7 +29,7 @@ Keep it out of git and out of chats. Changing it signs everyone out.
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY; add SESSION_SECRET (see "Session secret")
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY, PHOENIX_SECRET, PHOENIX_API_KEY; set SESSION_SECRET (see "Session secret")
 # build data/olist.db first (see "Get the data"), then:
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
@@ -38,11 +38,16 @@ docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
 The seed script creates the demo accounts `alice`, `bob` and `carol` and prints each password once (or takes it from `DEMO_PASSWORD_<USER>` in `.env`). Sign in with one of them.
 
 - App: http://localhost:8501
-- Traces: http://localhost:6006 (stored in the `phoenix_storage` volume)
+- Traces: http://localhost:6006 (stored in the `phoenix_storage` volume). Sign in as `admin@localhost` with the password `admin`; Phoenix asks for a new one at the first sign-in, so do that right after the first start.
 - Qdrant memory starts empty and persists in the `qdrant_storage` volume.
 - Accounts and conversations live in Postgres, in the `postgres_storage` volume. Choose `POSTGRES_PASSWORD` before the first start: Postgres sets it only when it creates the volume. Use letters, digits, `-` and `_` only, since it also goes into `DATABASE_URL`.
 - Usage counters, sign-in rate limits and session keys live in Redis. They are all short-lived, so nothing there needs backing up.
-- Redis and Qdrant need credentials from `.env`: `REDIS_PASSWORD` (also in `REDIS_URL`, as `redis://oc:<password>@localhost:6379/0`) and `QDRANT_API_KEY`. Use letters, digits, `-` and `_` only. Both are read at every start, so after changing one run `docker compose up -d` (Redis users sign in again). `python -c "import secrets; print(secrets.token_urlsafe(24))"` prints a suitable value.
+- Redis and Qdrant need credentials from `.env`: `REDIS_PASSWORD` (also in `REDIS_URL`, as `redis://oc:<password>@localhost:6379/0`) and `QDRANT_API_KEY`. Use letters, digits, `-` and `_` only. Leave `REDIS_KEY_PREFIX` unset: the Redis user `oc` may use only keys starting with `oc:` (and `test-` for the tests). Both are read at every start, so after changing one run `docker compose up -d` (Redis users sign in again). `python -c "import secrets; print(secrets.token_urlsafe(24))"` prints a suitable value.
+- Phoenix needs `PHOENIX_SECRET` (signs its sign-in sessions) and `PHOENIX_API_KEY` (sent by the app, evals and scripts as a Bearer token; Phoenix accepts it as its admin secret). Each needs at least 32 characters with a digit and a lowercase letter, and the two must differ; Phoenix refuses to start otherwise. This prints both:
+
+  ```bash
+  python3 -c "import secrets; k = lambda: next(s for s in iter(lambda: secrets.token_urlsafe(36), None) if any(c.isdigit() for c in s) and any(c.islower() for c in s)); print('PHOENIX_SECRET=' + k()); print('PHOENIX_API_KEY=' + k())"
+  ```
 - If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
 - The app image is about 3.5 GB. It installs the CPU-only build of PyTorch, since the container uses no GPU (the default CUDA build made it 11 GB).
 
@@ -50,7 +55,7 @@ Stop with `docker compose down`. Don't add `-v`, because it deletes the volumes 
 
 Each rebuild leaves its build cache behind, which can grow to tens of GB. `docker builder prune -f` and `docker image prune -f` free it and keep the volumes.
 
-Postgres, Qdrant, Redis and Phoenix are published on this machine only (`127.0.0.1`); only the app's port 8501 is open to other machines. Redis turns its default user off: the app signs in as `oc`, which can use only its own keys (`oc:*`, and `test-*` for the tests) and can't run admin commands such as `FLUSHALL`, `KEYS` or `CONFIG`. Phoenix still runs without authentication, so don't publish ports 6006 or 4317 further.
+Postgres, Qdrant, Redis and Phoenix are published on this machine only (`127.0.0.1`); only the app's port 8501 is open to other machines. Redis turns its default user off: the app signs in as `oc`, which can use only its own keys (`oc:*`, and `test-*` for the tests) and can't run admin commands such as `FLUSHALL`, `KEYS` or `CONFIG`. Phoenix needs a sign-in for the UI and the Bearer key for traces, feedback and its API; only `/healthz` and the sign-in page answer without one.
 
 ## Option B: Local with uv
 
@@ -66,7 +71,7 @@ uv pip install -e .            # the app: the opscompanion package plus requirem
 # uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
 
 # 2. Configure
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY; add SESSION_SECRET (see "Session secret")
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY, PHOENIX_SECRET, PHOENIX_API_KEY; set SESSION_SECRET (see "Session secret")
 
 # 3. Start Qdrant, Phoenix, Postgres and Redis (memory, tracing, accounts and conversations, limits and sessions)
 docker compose up -d qdrant phoenix postgres redis
@@ -87,7 +92,7 @@ uv pip install -e ".[test]"
 uv run pytest
 ```
 
-The tool-contract, consistency and category-resolution tests run on a small test database the tests build (`tests/olist_fixture.py`), and again on `data/olist.db` when it exists; only those real-data runs are skipped without it. `tests/test_model_input_snapshot.py` compares the tool schema and system prompt the model receives with `tests/snapshots/`; after a deliberate change that a sweep has checked, update them with `UPDATE_SNAPSHOTS=1 uv run pytest tests/test_model_input_snapshot.py` and commit the new snapshot with the change. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. The tests read `.env` first (`tests/conftest.py`). `tests/test_service_auth.py` checks that Redis and Qdrant refuse a client without credentials, wherever `REDIS_URL` has a password and `QDRANT_API_KEY` is set. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
+The tool-contract, consistency and category-resolution tests run on a small test database the tests build (`tests/olist_fixture.py`), and again on `data/olist.db` when it exists; only those real-data runs are skipped without it. `tests/test_model_input_snapshot.py` compares the tool schema and system prompt the model receives with `tests/snapshots/`; after a deliberate change that a sweep has checked, update them with `UPDATE_SNAPSHOTS=1 uv run pytest tests/test_model_input_snapshot.py` and commit the new snapshot with the change. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. The tests read `.env` first (`tests/conftest.py`). `tests/test_service_auth.py` checks that Redis, Qdrant and Phoenix refuse a client without credentials, wherever `REDIS_URL` has a password and `QDRANT_API_KEY` and `PHOENIX_API_KEY` are set. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
 
 ## Troubleshooting
 
@@ -99,6 +104,8 @@ The tool-contract, consistency and category-resolution tests run on a small test
 | Changed `POSTGRES_PASSWORD` and now sign-in is unavailable | Postgres keeps the password it was created with; set the old one back, or change it inside Postgres with `ALTER USER opscompanion PASSWORD '…'` |
 | Seed script: "server closed the connection unexpectedly" | Postgres was still starting; wait until it's healthy and run it again |
 | "New questions are paused" | Redis isn't reachable, so usage can't be checked: check it's healthy (`docker compose ps`) and that `REDIS_URL` in `.env` is `redis://oc:<REDIS_PASSWORD>@localhost:6379/0` |
+| No new traces, or `Failed to export traces ... UNAUTHENTICATED` / `[feedback] not sent to Phoenix: ... 401` | `PHOENIX_API_KEY` in `.env` is missing or differs from the one Phoenix started with: fix it, then `docker compose up -d phoenix` and restart the app |
+| Phoenix keeps restarting, its log says the secret must be at least 32 characters | `PHOENIX_SECRET` or `PHOENIX_API_KEY` breaks Phoenix's rule (32+ characters, a digit and a lowercase letter, the two different); make new ones with the command under Option A |
 | Tests fail with "Redis wants a password" | `REDIS_URL` in `.env` lacks the password Redis started with; without this check the Redis tests would only be skipped |
 | "You've reached the limit …" or "You've used today's …" | A usage limit (see [Cost control](governance.md#-cost-control)): wait, raise it in `.env` and restart, or reset the counters |
 | Signed out on every reload | `SESSION_SECRET` is missing or shorter than 32 characters, the app was started with `app.py` instead of `server.py`, or Redis is down |

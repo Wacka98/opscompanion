@@ -305,7 +305,9 @@ def main(argv=None) -> int:
             describe_sweep(s)
         return 0
 
+    from dotenv import load_dotenv
     from phoenix.client import Client
+    load_dotenv()  # PHOENIX_API_KEY, which phoenix.client sends
     client = Client(base_url=args.base_url)
     # a new dataset is built from the sweep with the most questions (not a subset sweep)
     first = max((s for s in sweeps if s["questions"]), key=lambda s: len(s["questions"]),

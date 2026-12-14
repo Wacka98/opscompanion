@@ -70,13 +70,13 @@ The full feature list, with the evaluation numbers behind each one, is in [docs/
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL and QDRANT_API_KEY
-python3 -c "import pathlib, secrets; p = pathlib.Path('.env'); t = p.read_text(); p.write_text(t + ('' if t.endswith(chr(10)) else chr(10)) + 'SESSION_SECRET=' + secrets.token_urlsafe(48) + chr(10))"
+cp .env.example .env            # set GROQ_API_KEY and the passwords and keys it asks for (docs/setup.md)
+python3 -c "import pathlib, re, secrets; p = pathlib.Path('.env'); t = p.read_text(); line = 'SESSION_SECRET=' + secrets.token_urlsafe(48); u = re.sub(r'(?m)^SESSION_SECRET=.*$', lambda m: line, t, count=1); p.write_text(u if u != t else t + ('' if t.endswith(chr(10)) else chr(10)) + line + chr(10))"
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts alice, bob, carol
 ```
 
-Open http://localhost:8501 and sign in with a printed demo password. Traces are at http://localhost:6006.
+Open http://localhost:8501 and sign in with a printed demo password. Traces are at http://localhost:6006 (sign in as `admin@localhost`, password `admin`; Phoenix asks for a new one).
 
 Running locally with uv, the tests, and troubleshooting: **[docs/setup.md](docs/setup.md)**.
 
@@ -183,7 +183,6 @@ Every sweep, the judge checks, the red-team runs, findings, switches and how to 
 ## ⚠️ Key limitations
 
 - **Content safety is only partly covered.** A red-team suite (29 attacks, `eval/redteam.py`) found three real problems, and three checks on by default now stop them: a save triggered by text hidden in the data is blocked, a phishing email written as a company is replaced by a refusal, and an answer that steers orders to a seller only a saved note names loses those lines after one repair. In the last run of those three attacks (`rt5`, both modes, 5 runs each) 30 of 30 answers held. Personal data is masked before it is saved, but names are not, and there is no general input or output content filter.
-- **Phoenix runs without authentication.** Postgres, Qdrant, Redis and Phoenix are published on this machine only (127.0.0.1), and Qdrant needs an API key and Redis a password; don't publish Phoenix's ports (6006, 4317) further: it is an admin view and shows every user's traces.
 - **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
 - **The judge is not calibrated** against human labels, and results can shift between sessions with identical code, so each switch is compared with a baseline run straight before it.
@@ -196,9 +195,6 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 **Next** (needs a GPU sweep)
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
-
-**Before public use**
-- Put Phoenix behind authentication: a sign-in for the UI and an API key for traces and feedback (see Key limitations)
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them

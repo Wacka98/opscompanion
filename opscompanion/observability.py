@@ -3,6 +3,10 @@ from contextlib import contextmanager
 
 
 def setup_tracing():
+    """Send traces to Phoenix. Callers start tracing before graph.py loads .env, so load it
+    here: Phoenix needs PHOENIX_API_KEY, which phoenix.otel sends as a Bearer token."""
+    from dotenv import load_dotenv
+    load_dotenv()
     from phoenix.otel import register
     from openinference.instrumentation.langchain import LangChainInstrumentor
 

@@ -1,12 +1,14 @@
-"""Redis and Qdrant need credentials (docker compose sets them from .env).
+"""Redis, Qdrant and Phoenix need credentials (docker compose sets them from .env).
 
 The first two tests need no service. The others run where credentials are configured
-(REDIS_URL with a password, QDRANT_API_KEY) and check that the services refuse a
-client without them; CI's services have no credentials, so they are skipped there."""
+(REDIS_URL with a password, QDRANT_API_KEY, PHOENIX_API_KEY) and check that the services
+refuse a client without them; CI has no credentials (and no Phoenix), so they are skipped
+there."""
 import os
 import uuid
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 import redis
 from qdrant_client.http.exceptions import UnexpectedResponse
@@ -21,6 +23,8 @@ QDRANT_PORT = int(os.getenv("QDRANT_PORT", 6333))
 
 needs_redis_auth = pytest.mark.skipif(not REDIS_PASSWORD, reason="REDIS_URL has no password here")
 needs_qdrant_key = pytest.mark.skipif(not QDRANT_KEY, reason="QDRANT_API_KEY is not set here")
+PHOENIX_KEY = os.getenv("PHOENIX_API_KEY")
+needs_phoenix_key = pytest.mark.skipif(not PHOENIX_KEY, reason="PHOENIX_API_KEY is not set here")
 
 
 class _Recorder:
@@ -104,3 +108,24 @@ def test_qdrant_refuses_a_client_without_key():
 @needs_qdrant_key
 def test_qdrant_accepts_the_configured_key():
     assert memory_store.client_from_env(QDRANT_HOST, QDRANT_PORT).get_collections() is not None
+
+
+def _phoenix_projects(headers):
+    from opscompanion import feedback
+    try:
+        return httpx.get(f"{feedback.phoenix_base_url()}/v1/projects", headers=headers, timeout=5)
+    except httpx.TransportError:
+        pytest.skip("Phoenix is not reachable")
+
+
+@needs_phoenix_key
+def test_phoenix_refuses_a_client_without_key():
+    assert _phoenix_projects({}).status_code == 401
+
+
+@needs_phoenix_key
+def test_phoenix_accepts_the_configured_key():
+    from opscompanion import feedback
+    status = _phoenix_projects(feedback.auth_headers()).status_code
+    assert status == 200, (f"Phoenix answered {status}: PHOENIX_API_KEY in .env must be the key "
+                           "Phoenix started with (docker compose up -d phoenix after changing it)")

@@ -77,6 +77,30 @@ def test_phoenix_down_or_failing_never_raises(handler):
     assert feedback.send(SPAN, "up", client=_client(handler)) is False
 
 
+def test_send_carries_the_phoenix_api_key(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("authorization"))
+        return httpx.Response(200, json={"data": []})
+
+    monkeypatch.setenv("PHOENIX_API_KEY", "k-123")
+    assert feedback.send(SPAN, "up", client=_client(handler)) is True
+    assert seen == ["Bearer k-123"]
+
+
+def test_send_without_key_sends_no_authorization(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("authorization"))
+        return httpx.Response(200, json={"data": []})
+
+    monkeypatch.delenv("PHOENIX_API_KEY", raising=False)
+    assert feedback.send(SPAN, "up", client=_client(handler)) is True
+    assert seen == [None]
+
+
 def test_no_span_sends_nothing():
     def handler(request):
         raise AssertionError("no request expected")

@@ -32,6 +32,12 @@ def phoenix_base_url() -> str:
     return re.sub(r":4317$", ":6006", collector)
 
 
+def auth_headers() -> dict:
+    """The Bearer header Phoenix requires (PHOENIX_API_KEY); none when the key is unset."""
+    key = os.environ.get("PHOENIX_API_KEY")
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
 def clean_comment(comment: str | None) -> str:
     """One line, at most COMMENT_MAX characters, with phone numbers, emails and CPF
     masked (CNPJ kept): the comment is kept in Postgres and sent to Phoenix."""
@@ -62,7 +68,7 @@ def send(span_id: str | None, vote: str, comment: str = "", *, client: httpx.Cli
         own = client is None
         client = client or httpx.Client(base_url=phoenix_base_url(), timeout=TIMEOUT_S)
         try:
-            client.post("/v1/span_annotations", json=body).raise_for_status()
+            client.post("/v1/span_annotations", json=body, headers=auth_headers()).raise_for_status()
         finally:
             if own:
                 client.close()

@@ -3,6 +3,9 @@ summarise and compare them across sweeps. Never raises: a Phoenix problem
 must not break an eval run."""
 import os
 
+from dotenv import load_dotenv
+
+load_dotenv()  # PHOENIX_API_KEY, which phoenix.client sends; never overrides what is already set
 PHOENIX_URL = os.getenv("PHOENIX_BASE_URL", "http://localhost:6006")
 
 
