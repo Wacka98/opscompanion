@@ -1,7 +1,7 @@
 """The agent's tools. The memory tools live here, next to _memory_store (the eval and
 red-team scripts swap _memory_store for their own collection, so the memory tools must
-keep reading it from this module). The data tools live in opscompanion.tools.data, one
-module each, and are re-exported here so graph.TOOLS and every existing import keep working."""
+keep reading it from this module). The data tools live in opscompanion.tools.data (one
+module) and are re-exported here so graph.TOOLS and every existing import keep working."""
 import uuid
 
 from langchain_core.tools import tool
@@ -9,14 +9,10 @@ from langchain_core.tools import tool
 from opscompanion.guardrails.guardrails import validate_tool_input
 from opscompanion.memory_store import MemoryStore
 from opscompanion.settings import enabled
-from opscompanion.tools.data.common import (  # noqa: F401  (re-exported)
-    _SELLER_METRICS_SQL, _all_categories, _norm, _resolve_category, _seller_metrics)
-from opscompanion.tools.data.delivery import get_delivery_performance  # noqa: F401
-from opscompanion.tools.data.regional_demand import REGIONAL_TOP_N, get_regional_demand  # noqa: F401
-from opscompanion.tools.data.reorder import suggest_reorder  # noqa: F401
-from opscompanion.tools.data.stock_risk import (  # noqa: F401
-    STOCK_DESC_V2, STOCK_RISK_DESCRIPTION_V2, check_stock_risk)
-from opscompanion.tools.data.suppliers import analyze_supplier_quality  # noqa: F401
+from opscompanion.tools.data import (  # noqa: F401  (re-exported)
+    REGIONAL_TOP_N, STOCK_DESC_V2, STOCK_RISK_DESCRIPTION_V2, _SELLER_METRICS_SQL, _all_categories,
+    _norm, _resolve_category, _seller_metrics, analyze_supplier_quality, check_stock_risk,
+    get_delivery_performance, get_regional_demand, suggest_reorder)
 
 
 __all__ = [

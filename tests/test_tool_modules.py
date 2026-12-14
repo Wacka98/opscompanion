@@ -1,4 +1,4 @@
-"""The data tools live one per module in opscompanion.tools.data; the memory tools stay in
+"""The data tools live in one module, opscompanion.tools.data; the memory tools stay in
 opscompanion.tools.tools next to _memory_store (the eval and red-team scripts swap it)."""
 import subprocess
 import sys

@@ -12,7 +12,7 @@ import pytest
 
 from opscompanion.settings import SWITCHES
 from opscompanion.tools import tools as T
-from opscompanion.tools.data import regional_demand
+from opscompanion.tools import data
 from opscompanion.tools.contracts import check_output
 
 # Before the switch existed, on the test database (tests/olist_fixture.py).
@@ -75,7 +75,7 @@ def test_known_values(fixture_db, monkeypatch):
 def test_shares_count_regions_past_the_top_n(fixture_db, monkeypatch):
     """The slip this fixes: the top rows are not the whole category."""
     monkeypatch.setenv("REGIONAL_SHARE", "1")
-    monkeypatch.setattr(regional_demand, "REGIONAL_TOP_N", 2)   # read by the tool's own module
+    monkeypatch.setattr(data, "REGIONAL_TOP_N", 2)   # read by the data tools' module
     rows = _demand()
     assert [r["region"] for r in rows] == ["SP", "RJ"]
     assert [r["order_share_pct"] for r in rows] == [55.6, 22.2]     # of 117 orders, not of 91
