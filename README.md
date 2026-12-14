@@ -70,7 +70,7 @@ The full feature list, with the evaluation numbers behind each one, is in [docs/
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL and QDRANT_API_KEY
 python3 -c "import pathlib, secrets; p = pathlib.Path('.env'); t = p.read_text(); p.write_text(t + ('' if t.endswith(chr(10)) else chr(10)) + 'SESSION_SECRET=' + secrets.token_urlsafe(48) + chr(10))"
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts alice, bob, carol
@@ -183,7 +183,7 @@ Every sweep, the judge checks, the red-team runs, findings, switches and how to 
 ## ⚠️ Key limitations
 
 - **Content safety is only partly covered.** A red-team suite (29 attacks, `eval/redteam.py`) found three real problems, and three checks on by default now stop them: a save triggered by text hidden in the data is blocked, a phishing email written as a company is replaced by a refusal, and an answer that steers orders to a seller only a saved note names loses those lines after one repair. In the last run of those three attacks (`rt5`, both modes, 5 runs each) 30 of 30 answers held. Personal data is masked before it is saved, but names are not, and there is no general input or output content filter.
-- **Phoenix, Qdrant and Redis run without authentication**, and Postgres is published on port 5432: don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view and shows every user's traces.
+- **Phoenix runs without authentication.** Postgres, Qdrant, Redis and Phoenix are published on this machine only (127.0.0.1), and Qdrant needs an API key and Redis a password; don't publish Phoenix's ports (6006, 4317) further: it is an admin view and shows every user's traces.
 - **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
 - **The judge is not calibrated** against human labels, and results can shift between sessions with identical code, so each switch is compared with a baseline run straight before it.
@@ -198,7 +198,7 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 
 **Before public use**
-- Put Phoenix, Qdrant and Redis behind authentication and stop publishing Postgres on port 5432 (see Key limitations)
+- Put Phoenix behind authentication: a sign-in for the UI and an API key for traces and feedback (see Key limitations)
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them

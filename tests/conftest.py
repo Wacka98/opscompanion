@@ -3,6 +3,11 @@ the real data/olist.db when it exists."""
 from pathlib import Path
 
 import pytest
+from dotenv import load_dotenv
+
+# .env first (it never overrides variables already set, so CI keeps its own): test
+# modules read REDIS_URL, DATABASE_URL and QDRANT_API_KEY when they are imported.
+load_dotenv()
 
 from opscompanion import db
 from tests.olist_fixture import build

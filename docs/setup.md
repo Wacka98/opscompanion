@@ -29,7 +29,7 @@ Keep it out of git and out of chats. Changing it signs everyone out.
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL; add SESSION_SECRET (see "Session secret")
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY; add SESSION_SECRET (see "Session secret")
 # build data/olist.db first (see "Get the data"), then:
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
@@ -42,6 +42,7 @@ The seed script creates the demo accounts `alice`, `bob` and `carol` and prints 
 - Qdrant memory starts empty and persists in the `qdrant_storage` volume.
 - Accounts and conversations live in Postgres, in the `postgres_storage` volume. Choose `POSTGRES_PASSWORD` before the first start: Postgres sets it only when it creates the volume. Use letters, digits, `-` and `_` only, since it also goes into `DATABASE_URL`.
 - Usage counters, sign-in rate limits and session keys live in Redis. They are all short-lived, so nothing there needs backing up.
+- Redis and Qdrant need credentials from `.env`: `REDIS_PASSWORD` (also in `REDIS_URL`, as `redis://oc:<password>@localhost:6379/0`) and `QDRANT_API_KEY`. Use letters, digits, `-` and `_` only. Both are read at every start, so after changing one run `docker compose up -d` (Redis users sign in again). `python -c "import secrets; print(secrets.token_urlsafe(24))"` prints a suitable value.
 - If `OLLAMA_REMOTE_HOST` is empty or unreachable, the app uses Groq automatically.
 - The app image is about 3.5 GB. It installs the CPU-only build of PyTorch, since the container uses no GPU (the default CUDA build made it 11 GB).
 
@@ -49,7 +50,7 @@ Stop with `docker compose down`. Don't add `-v`, because it deletes the volumes 
 
 Each rebuild leaves its build cache behind, which can grow to tens of GB. `docker builder prune -f` and `docker image prune -f` free it and keep the volumes.
 
-Phoenix, Qdrant and Redis run without authentication, and Postgres is published on port 5432, so don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly.
+Postgres, Qdrant, Redis and Phoenix are published on this machine only (`127.0.0.1`); only the app's port 8501 is open to other machines. Redis turns its default user off: the app signs in as `oc`, which can use only its own keys (`oc:*`, and `test-*` for the tests) and can't run admin commands such as `FLUSHALL`, `KEYS` or `CONFIG`. Phoenix still runs without authentication, so don't publish ports 6006 or 4317 further.
 
 ## Option B: Local with uv
 
@@ -65,7 +66,7 @@ uv pip install -e .            # the app: the opscompanion package plus requirem
 # uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
 
 # 2. Configure
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD and DATABASE_URL; add SESSION_SECRET (see "Session secret")
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY; add SESSION_SECRET (see "Session secret")
 
 # 3. Start Qdrant, Phoenix, Postgres and Redis (memory, tracing, accounts and conversations, limits and sessions)
 docker compose up -d qdrant phoenix postgres redis
@@ -86,18 +87,19 @@ uv pip install -e ".[test]"
 uv run pytest
 ```
 
-The tool-contract, consistency and category-resolution tests run on a small test database the tests build (`tests/olist_fixture.py`), and again on `data/olist.db` when it exists; only those real-data runs are skipped without it. `tests/test_model_input_snapshot.py` compares the tool schema and system prompt the model receives with `tests/snapshots/`; after a deliberate change that a sweep has checked, update them with `UPDATE_SNAPSHOTS=1 uv run pytest tests/test_model_input_snapshot.py` and commit the new snapshot with the change. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
+The tool-contract, consistency and category-resolution tests run on a small test database the tests build (`tests/olist_fixture.py`), and again on `data/olist.db` when it exists; only those real-data runs are skipped without it. `tests/test_model_input_snapshot.py` compares the tool schema and system prompt the model receives with `tests/snapshots/`; after a deliberate change that a sweep has checked, update them with `UPDATE_SNAPSHOTS=1 uv run pytest tests/test_model_input_snapshot.py` and commit the new snapshot with the change. The account, conversation and session tests need Postgres (`DATABASE_URL`), and the limit, cache and session tests need Redis (`REDIS_URL`); each is skipped without its service, and each run uses its own throwaway Postgres schema and Redis key prefix. The memory and isolation tests need Qdrant and use their own collections. The tests read `.env` first (`tests/conftest.py`). `tests/test_service_auth.py` checks that Redis and Qdrant refuse a client without credentials, wherever `REDIS_URL` has a password and `QDRANT_API_KEY` is set. CI runs the suite on every push with Postgres, Qdrant and Redis services, and fails if the Postgres or Redis tests can't reach their service (`REQUIRE_POSTGRES`, `REQUIRE_REDIS`).
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
 | `ModuleNotFoundError: opscompanion` or `ui` | Run from the project root |
-| Memory errors | Check Qdrant is up on port 6333 (`docker compose ps`) |
+| Memory errors | Check Qdrant is up on port 6333 (`docker compose ps`); a 401 "Must provide an API key" or "Invalid API key" means `QDRANT_API_KEY` in `.env` is missing or differs from the one Qdrant started with (`docker compose up -d qdrant` after changing it) |
 | "Sign-in is unavailable" | Postgres isn't reachable: check it's healthy (`docker compose ps`) and that `DATABASE_URL` in `.env` uses the same password as `POSTGRES_PASSWORD` |
 | Changed `POSTGRES_PASSWORD` and now sign-in is unavailable | Postgres keeps the password it was created with; set the old one back, or change it inside Postgres with `ALTER USER opscompanion PASSWORD '…'` |
 | Seed script: "server closed the connection unexpectedly" | Postgres was still starting; wait until it's healthy and run it again |
-| "New questions are paused" | Redis isn't reachable, so usage can't be checked: check it's healthy (`docker compose ps`) and `REDIS_URL` in `.env` |
+| "New questions are paused" | Redis isn't reachable, so usage can't be checked: check it's healthy (`docker compose ps`) and that `REDIS_URL` in `.env` is `redis://oc:<REDIS_PASSWORD>@localhost:6379/0` |
+| Tests fail with "Redis wants a password" | `REDIS_URL` in `.env` lacks the password Redis started with; without this check the Redis tests would only be skipped |
 | "You've reached the limit …" or "You've used today's …" | A usage limit (see [Cost control](governance.md#-cost-control)): wait, raise it in `.env` and restart, or reset the counters |
 | Signed out on every reload | `SESSION_SECRET` is missing or shorter than 32 characters, the app was started with `app.py` instead of `server.py`, or Redis is down |
 | Import or config errors right after adding a line to `.env` | The line was glued onto the last one (`…=180SESSION_SECRET=…`) because `.env` had no final newline; split it |

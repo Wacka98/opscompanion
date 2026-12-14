@@ -3,6 +3,7 @@ import os
 import re
 import time
 import uuid
+import warnings
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -65,13 +66,23 @@ def _only(tenant_id: str, *extra) -> Filter:
     return Filter(must=[FieldCondition(key="tenant_id", match=MatchValue(value=tenant_id)), *extra])
 
 
+def client_from_env(host: str, port: int) -> QdrantClient:
+    """A Qdrant client, with QDRANT_API_KEY when it is set (docker compose requires one).
+    Plain HTTP: Qdrant is reached on this machine or on the compose network, so the
+    client's warning about an API key on an insecure connection is silenced here."""
+    api_key = os.getenv("QDRANT_API_KEY") or None
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Api key is used with an insecure connection")
+        return QdrantClient(host=host, port=port, timeout=30, api_key=api_key, https=False)
+
+
 class MemoryStore:
     def __init__(self, host: str = None, port: int = None, collection: str = "episodic_memory"):
         # env vars set by docker-compose; falls back to localhost for running
         # the app outside Docker during local dev
         host = host or os.getenv("QDRANT_HOST", "localhost")
         port = port or int(os.getenv("QDRANT_PORT", 6333))
-        self.client = QdrantClient(host=host, port=port, timeout=30)
+        self.client = client_from_env(host, port)
         self.collection = collection
         if not self.client.collection_exists(self.collection):
             self._create()

@@ -1,9 +1,11 @@
 services:
   qdrant:
     image: qdrant/qdrant:v1.19.0
+    # Published on this machine only; 6334 (gRPC) is not used
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env}
     volumes:
       - qdrant_storage:/qdrant/storage
     healthcheck:
@@ -17,7 +19,7 @@ services:
   postgres:
     image: postgres:17.7
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: opscompanion
       POSTGRES_DB: opscompanion
@@ -35,9 +37,23 @@ services:
   redis:
     image: redis:8.10.3
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # The default user is off. The app's user "oc" reaches only its own keys (oc:*, and
+    # test-* for the test suite) and can't run admin commands (FLUSHALL, KEYS, CONFIG ...).
+    # The ACL file is written at start so the password stays out of the image and the args.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'user default off\nuser oc on >%s ~oc:* ~test-* &* +@all -@dangerous\n' "$$REDIS_PASSWORD" > /tmp/users.acl
+        chown redis:redis /tmp/users.acl
+        exec docker-entrypoint.sh redis-server --aclfile /tmp/users.acl
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli --user oc ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -47,8 +63,8 @@ services:
   phoenix:
     image: arizephoenix/phoenix:version-20.3.0
     ports:
-      - "6006:6006"
-      - "4317:4317"
+      - "127.0.0.1:6006:6006"
+      - "127.0.0.1:4317:4317"
     volumes:
       - phoenix_storage:/root/.phoenix
     healthcheck:
@@ -80,7 +96,7 @@ services:
       QDRANT_PORT: 6333
       PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:4317
       DATABASE_URL: postgresql://opscompanion:${POSTGRES_PASSWORD}@postgres:5432/opscompanion
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://oc:${REDIS_PASSWORD}@redis:6379/0
     volumes:
       - ./data:/app/data:ro
       - hf_cache:/root/.cache/huggingface

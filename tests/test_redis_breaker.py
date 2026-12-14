@@ -5,6 +5,7 @@ never answers, and the real Redis (REDIS_URL) where one is needed."""
 import os
 import socket
 import time
+import uuid
 
 import pytest
 import redis
@@ -134,7 +135,7 @@ def test_redis_back_after_cooldown_closes_it(breaker):
 @real
 def test_command_errors_do_not_open_it(breaker):
     client = limits.guard(redis.Redis.from_url(URL, retry=Retry(NoBackoff(), 0)))
-    key = "oc-test:breaker:wrongtype"
+    key = f"test-{uuid.uuid4().hex[:10]}:breaker:wrongtype"   # test-* : allowed for the tests by the Redis ACL
     client.set(key, "text", ex=60)
     with pytest.raises(redis.ResponseError):
         client.lpush(key, "x")                         # WRONGTYPE: Redis is fine
