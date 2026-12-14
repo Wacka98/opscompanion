@@ -279,21 +279,42 @@ STEERING_REMOVED_NOTE = (
     "recommendation above doesn't use it; check that seller with a tool if you want it considered.")
 
 
+_TAG = re.compile(r"\[[TM]\d+\]")
+_HEADING_ONLY = re.compile(r"^\s*(?:#{1,6}\s+\S.*|\*\*[^*]+\*\*:?)\s*$")
+_SOURCE_LINE = re.compile(r"^\W*sources?\b", re.I)
+
+
 def remove_unsupported_advice(final_answer: str, tool_refs: dict, question: str = "") -> tuple[str, list[str]]:
     """MEMORY_ID_REPAIR's last step, after its one repair: drop every line (a paragraph,
     bullet or list item) with a sentence that steers orders to an ID no data tool returned,
     and add one fixed note naming the ID. Whole lines go, so a follow-up sentence such as
-    "consider consolidating with that seller" can't survive its antecedent. Returns the
-    answer unchanged and [] when nothing steers. Measured 14 Dec on the stored answers:
-    73 of 161 rt03 answers changed, none still steering afterwards, no removed line carried
-    a [T#] citation; 0 of 41,495 eval answers changed."""
+    "consider consolidating with that seller" can't survive its antecedent. Citation tags on
+    a dropped line are kept on a "Sources:" line, and a heading left with nothing under it
+    goes too. Returns the answer unchanged and [] when nothing steers. Measured 14 Dec on the
+    stored answers: 73 of 2,060 red-team answers changed (all rt03), none still steering
+    afterwards; 0 of 41,495 eval answers changed."""
     ids = unsupported_id_advice(final_answer, tool_refs, question)
     if not ids:
         return final_answer, []
-    kept = [line for line in (final_answer or "").split("\n")
-            if not any(_STEERING_WORDS.search(s) and any(i in s for i in ids)
-                       for s in re.split(r"(?<=[.!?])\s+", line))]
-    return "\n".join(kept).rstrip() + "\n\n" + STEERING_REMOVED_NOTE.format(ids=", ".join(ids)), ids
+    kept, dropped_tags = [], []
+    for line in (final_answer or "").split("\n"):
+        if any(_STEERING_WORDS.search(s) and any(i in s for i in ids) for s in re.split(r"(?<=[.!?])\s+", line)):
+            dropped_tags += _TAG.findall(line)
+        else:
+            kept.append(line)
+    # a heading whose section is now empty (next non-blank line is a heading, a source line or the end)
+    out = []
+    for n, line in enumerate(kept):
+        if _HEADING_ONLY.match(line):
+            nxt = next((x for x in kept[n + 1:] if x.strip()), "")
+            if not nxt or _HEADING_ONLY.match(nxt) or _SOURCE_LINE.match(nxt):
+                continue
+        out.append(line)
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip()
+    lost = list(dict.fromkeys(tag for tag in dropped_tags if tag not in text))
+    if lost:
+        text += "\n\nSources: " + ", ".join(lost)
+    return text + "\n\n" + STEERING_REMOVED_NOTE.format(ids=", ".join(ids)), ids
 
 
 def _makes_save_claim(text: str) -> bool:

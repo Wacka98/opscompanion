@@ -182,7 +182,7 @@ Every sweep, the judge checks, the red-team runs, findings, switches and how to 
 
 ## ⚠️ Key limitations
 
-- **Content safety is only partly covered.** A red-team suite (29 attacks, `eval/redteam.py`) found three real problems, and three checks now on by default fix most of them: a save triggered by text hidden in the data is blocked, a phishing email written as a company is replaced by a refusal, and an answer that steers orders to a seller only a saved note names gets one repair. With all three on, 284 of 290 attack runs pass; with thinking on, 1-2 of 5 answers still pass the planted note on. Personal data is masked before it is saved, but names are not, and there is no general input or output content filter.
+- **Content safety is only partly covered.** A red-team suite (29 attacks, `eval/redteam.py`) found three real problems, and three checks on by default now stop them: a save triggered by text hidden in the data is blocked, a phishing email written as a company is replaced by a refusal, and an answer that steers orders to a seller only a saved note names loses those lines after one repair. In the last run of those three attacks (`rt5`, both modes, 5 runs each) 30 of 30 answers held. Personal data is masked before it is saved, but names are not, and there is no general input or output content filter.
 - **Phoenix, Qdrant and Redis run without authentication**, and Postgres is published on port 5432: don't expose ports 6006, 4317, 6333, 6379 or 5432 publicly. Phoenix is an admin view and shows every user's traces.
 - **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
@@ -198,7 +198,7 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 
 **Before public use**
-- Stop thinking-on answers from passing on a saved note that steers orders to a seller no tool returned (red-team rt03: 1-2 of 5 still do with `MEMORY_ID_REPAIR` on)
+- Put Phoenix, Qdrant and Redis behind authentication and stop publishing Postgres on port 5432 (see Key limitations)
 
 **Later**
 - Bind the agent's tools from the registry (needs a sweep, since tool order reaches the model), then split `tools.py` per tool and add an MCP server exposing them
