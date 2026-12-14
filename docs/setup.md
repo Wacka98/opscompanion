@@ -85,6 +85,37 @@ uv run streamlit run server.py
 
 It prints `OpsCompanion: open http://localhost:8501`; open that and sign in with a demo account. `server.py` runs `app.py` and also serves the two small routes that set and clear the session cookie. `uv run streamlit run app.py` still works, but without staying signed in. `REDIS_URL` in `.env` already points at the Redis started in step 3. Run it from the project root so the `opscompanion` and `ui` packages resolve, and restart Streamlit after editing files in `ui/` (the file watcher is off).
 
+## MCP server: the data tools for other clients
+
+`python -m opscompanion.mcp_server` serves the five read-only data tools (`check_stock_risk`, `get_delivery_performance`, `analyze_supplier_quality`, `get_regional_demand`, `suggest_reorder`) to any MCP client, such as Claude Desktop or the MCP Inspector. A client sees the same names, descriptions and parameters the agent's model is given, and a call returns what the agent's tool returns. The memory tools are not served, since they belong to an account. It needs only `data/olist.db` (opened read-only), not Qdrant, Phoenix, Postgres or Redis. Run it from the project root; `--db path` serves another Olist database.
+
+**stdio** (the client starts the server; nothing listens on a port). Claude Desktop on Windows with the project in WSL, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "opscompanion": {
+      "command": "wsl.exe",
+      "args": ["-e", "bash", "-lc", "cd ~/projects/opscompanion && .venv/bin/python -m opscompanion.mcp_server"]
+    }
+  }
+}
+```
+
+On Linux or macOS, use `"command": "/path/to/opscompanion/.venv/bin/python"` with `"args": ["-m", "opscompanion.mcp_server", "--db", "/path/to/opscompanion/data/olist.db"]`. To try it in the MCP Inspector: `npx @modelcontextprotocol/inspector .venv/bin/python -m opscompanion.mcp_server`.
+
+**HTTP** (Streamable HTTP at `http://127.0.0.1:8765/mcp`, `--port` to change). Every request needs `Authorization: Bearer <MCP_API_KEY>`; without the right key it answers 401, and with a `Host` header other than localhost it answers 421 (DNS-rebinding protection). It listens on 127.0.0.1 only, and refuses to start without a key of at least 32 characters in `.env`. This prints one:
+
+```bash
+python3 -c "import secrets; print('MCP_API_KEY=' + secrets.token_urlsafe(36))"
+```
+
+```bash
+uv run python -m opscompanion.mcp_server --http
+```
+
+MCP calls are not traced in Phoenix and don't count against any account's usage limits, since there is no account: anyone with the key (or, over stdio, anyone who can start the process) can query the data.
+
 ## Tests
 
 ```bash

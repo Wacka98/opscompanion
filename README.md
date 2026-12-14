@@ -46,6 +46,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **User feedback.** Thumbs up or down under each answer, with an optional "What was wrong?" on a thumbs down, kept with the conversation and sent to Phoenix as a `user_feedback` annotation on that answer's trace.
 - **Evaluation harness.** Repeated-run sweeps, deterministic metrics, an LLM judge, Phoenix datasets and experiments, and SQL over every sweep.
 - **Cost control in Redis.** Usage limits per account, sign-in rate limits and an optional tool-result cache.
+- **MCP server.** The five read-only data tools for any MCP client, with the agent's own schemas and results: over stdio, or over HTTP on 127.0.0.1 behind a Bearer key ([setup](docs/setup.md#mcp-server-the-data-tools-for-other-clients)).
 
 The full feature list, with the evaluation numbers behind each one, is in [docs/architecture.md](docs/architecture.md#features-in-detail).
 
@@ -197,7 +198,6 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
 
 **Later**
-- An MCP server exposing the five read-only data tools (`opscompanion/tools/data/`)
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
 - Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
 - Judge calibration against hand-labelled answers
