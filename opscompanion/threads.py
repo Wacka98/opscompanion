@@ -37,6 +37,11 @@ from opscompanion.prompting.context import compact_turn, split_turns
 TITLE_CHARS = 60       # a title is the first question, shortened to this
 MAX_TITLE_CHARS = 80   # a renamed title is cut to this
 LIST_LIMIT = 50
+# A conversation left by closing the tab gets its summary at the next sign-in, once it
+# has been idle this long (so a conversation open in another tab isn't summarised
+# half-way), and at most this many per sign-in, oldest first.
+LEFT_IDLE_MINUTES = 30
+LEFT_MAX_PER_SIGN_IN = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_threads (
@@ -169,6 +174,20 @@ class ThreadStore:
                 f"SELECT {_COLUMNS} FROM app_threads WHERE tenant_id = %s "
                 "AND jsonb_array_length(turns) > 0 ORDER BY updated_at DESC, thread_id LIMIT %s",
                 (current_tenant(), limit)).fetchall()
+        return [_thread(r) for r in rows]
+
+    def left_unsummarized(self, idle_minutes: int = LEFT_IDLE_MINUTES,
+                          limit: int = LEFT_MAX_PER_SIGN_IN) -> list[Thread]:
+        """This tenant's conversations with a part not yet summarised and no turn for
+        idle_minutes: left by closing the tab. Oldest first, at most limit."""
+        with connect() as conn:
+            rows = conn.execute(
+                f"SELECT {_COLUMNS} FROM app_threads WHERE tenant_id = %s "
+                "AND jsonb_array_length(turns) > 0 "
+                "AND (turns -> -1 ->> 'n_messages')::int > summarized_upto "
+                "AND updated_at < now() - make_interval(mins => %s) "
+                "ORDER BY updated_at, thread_id LIMIT %s",
+                (current_tenant(), int(idle_minutes), int(limit))).fetchall()
         return [_thread(r) for r in rows]
 
     def messages(self, thread_id) -> list:
@@ -313,19 +332,38 @@ class ThreadStore:
         return True
 
 
-def summarize_in_background(store: ThreadStore, thread_id, summarizer) -> threading.Thread:
-    """Run store.summarize in a daemon thread, with this context (the tenant) copied,
-    so leaving a conversation doesn't wait for the model call. The summary's model
-    call is traced under the conversation's session and the tenant, like its turns,
-    and its tokens count against the tenant's usage limits."""
-    def work():
-        try:
-            tenant = current_tenant()
-            with trace_ids(user_id=tenant, session_id=thread_id), limits.count_tokens(tenant):
-                store.summarize(thread_id, summarizer)
-        except Exception as e:  # never break the UI over a summary
-            print(f"[threads] summary of {thread_id} skipped: {type(e).__name__}: {e}")
+def _summarize_traced(store: ThreadStore, thread_id, summarizer) -> None:
+    """One conversation's summary, traced under its session and the tenant like its
+    turns. Its tokens count against the tenant's day budget only: nobody waits for a
+    summary, so it must not use up the minute budget the next question needs."""
+    try:
+        tenant = current_tenant()
+        with trace_ids(user_id=tenant, session_id=thread_id), \
+                limits.count_tokens(tenant, per_minute=False):
+            store.summarize(thread_id, summarizer)
+    except Exception as e:  # never break the UI over a summary
+        print(f"[threads] summary of {thread_id} skipped: {type(e).__name__}: {e}")
 
+
+def _in_background(work) -> threading.Thread:
+    """A daemon thread with this context (the tenant) copied."""
     t = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
     t.start()
     return t
+
+
+def summarize_in_background(store: ThreadStore, thread_id, summarizer) -> threading.Thread:
+    """Summarize what's new in a conversation without waiting for the model call
+    (leaving it: new chat, opening another, signing out)."""
+    return _in_background(lambda: _summarize_traced(store, thread_id, summarizer))
+
+
+def summarize_left_behind(store: ThreadStore, summarizer,
+                          idle_minutes: int = LEFT_IDLE_MINUTES,
+                          limit: int = LEFT_MAX_PER_SIGN_IN) -> threading.Thread | None:
+    """At sign-in: summarize, one after another in the background, the conversations
+    this tenant left by closing the tab (store.left_unsummarized). None if there are none."""
+    left = [t.thread_id for t in store.left_unsummarized(idle_minutes, limit)]
+    if not left:
+        return None
+    return _in_background(lambda: [_summarize_traced(store, tid, summarizer) for tid in left])

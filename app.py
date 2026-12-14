@@ -10,7 +10,7 @@ from ui.styles import inject_styles, logo
 from ui.chat_view import render_chat
 from ui.data_view import render_data
 from ui.login import render_login, restore_session, session_cookie_tags
-from ui.threads import new_chat, render_thread_list, sign_out
+from ui.threads import new_chat, render_thread_list, sign_out, summarize_left_behind
 from opscompanion.memory_store import use_tenant
 
 st.set_page_config(page_title="OpsCompanion", page_icon=":material/warehouse:", layout="wide")
@@ -33,6 +33,7 @@ busy = ss.job is not None
 if not ss.get("tenant_id"):
     render_login()
     st.stop()
+summarize_left_behind()  # conversations left by closing the tab, once per sign-in
 
 # ---------- sidebar ----------
 with st.sidebar:

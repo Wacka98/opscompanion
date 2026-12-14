@@ -202,8 +202,9 @@ def admit_question(tenant_id: str, now: float | None = None) -> Admission:
     return Admission(False, f"{msg} Try again in {_wait_text(wait)}.", wait)
 
 
-def add_tokens(tenant_id: str, n: int, now: float | None = None) -> None:
-    """Count n model tokens against this tenant's minute and day budgets.
+def add_tokens(tenant_id: str, n: int, now: float | None = None, per_minute: bool = True) -> None:
+    """Count n model tokens against this tenant's minute and day budgets (the day budget
+    only with per_minute=False, as for background summaries, which nobody waits for).
     Errors are logged, not raised: questions already fail closed without Redis."""
     if n <= 0:
         return
@@ -211,7 +212,8 @@ def add_tokens(tenant_id: str, n: int, now: float | None = None) -> None:
     keys, _, _ = _usage_keys(str(tenant_id), now)
     try:
         pipe = connect().pipeline()
-        pipe.incrby(keys[2], n).expire(keys[2], 120)
+        if per_minute:
+            pipe.incrby(keys[2], n).expire(keys[2], 120)
         pipe.incrby(keys[3], n).expire(keys[3], 2 * 86400)
         pipe.execute()
     except redis.RedisError as e:
@@ -243,11 +245,12 @@ def tokens_of(response) -> int:
 class TokenCounter(BaseCallbackHandler):
     """Adds each model call's tokens to a tenant's budgets."""
 
-    def __init__(self, tenant_id: str):
+    def __init__(self, tenant_id: str, per_minute: bool = True):
         self.tenant_id = str(tenant_id)
+        self.per_minute = per_minute
 
     def on_llm_end(self, response, **kwargs) -> None:
-        add_tokens(self.tenant_id, tokens_of(response))
+        add_tokens(self.tenant_id, tokens_of(response), per_minute=self.per_minute)
 
 
 # Every LangChain run started inside count_tokens() gets the counter as a callback,
@@ -257,10 +260,10 @@ register_configure_hook(_counter, inheritable=True)
 
 
 @contextlib.contextmanager
-def count_tokens(tenant_id):
-    """Count the tokens of every model call made inside this block for tenant_id.
-    No tenant: nothing is counted."""
-    token = _counter.set(TokenCounter(tenant_id) if tenant_id else None)
+def count_tokens(tenant_id, per_minute: bool = True):
+    """Count the tokens of every model call made inside this block for tenant_id
+    (against the day budget only with per_minute=False). No tenant: nothing is counted."""
+    token = _counter.set(TokenCounter(tenant_id, per_minute) if tenant_id else None)
     try:
         yield
     finally:

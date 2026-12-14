@@ -180,6 +180,33 @@ def test_count_tokens_reaches_model_calls_in_langgraph_nodes():
     assert limits.usage(TENANT_A)["tokens_day"] == 0
 
 
+def test_background_summary_tokens_count_toward_the_day_only():
+    """A summary nobody waits for must not use up the minute budget of the next question."""
+    limits.add_tokens(TENANT_A, 5000, now=NOON, per_minute=False)
+    assert limits.usage(TENANT_A, now=NOON) == {
+        "questions_minute": 0, "questions_day": 0, "tokens_minute": 0, "tokens_day": 5000}
+    assert limits.admit_question(TENANT_A, now=NOON).allowed  # 5,000 > the 4,000 per minute
+    with limits.count_tokens(TENANT_B, per_minute=False):
+        _model(1200).invoke("summary")
+    assert limits.usage(TENANT_B)["tokens_minute"] == 0
+    assert limits.usage(TENANT_B)["tokens_day"] == 1200
+
+
+def test_summaries_left_or_left_behind_count_toward_the_day_only():
+    from opscompanion import threads
+    from opscompanion.memory_store import tenant_scope
+
+    class _Store:
+        def summarize(self, thread_id, summarizer):
+            summarizer([], session_id=thread_id)
+
+    with tenant_scope(TENANT_A):
+        threads.summarize_in_background(_Store(), "t1", lambda m, session_id: _model(900).invoke("s")
+                                        ).join(timeout=30)
+    assert limits.usage(TENANT_A)["tokens_minute"] == 0
+    assert limits.usage(TENANT_A)["tokens_day"] == 900
+
+
 def test_no_tenant_counts_nothing():
     with limits.count_tokens(None):
         _model(500).invoke("q")

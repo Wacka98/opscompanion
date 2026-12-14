@@ -324,6 +324,75 @@ def test_summary_covers_each_new_part_once(store, worker, as_a):
     assert _questions(calls[-1][0]) == ["Risk for perfumaria?"]  # only the new turn
 
 
+# ---------- conversations left by closing the tab: summarised at the next sign-in ----------
+def _idle(thread_id, minutes):
+    with threads.connect() as conn:
+        conn.execute("UPDATE app_threads SET updated_at = now() - make_interval(mins => %s) "
+                     "WHERE thread_id = %s", (minutes, thread_id))
+
+
+def test_left_unsummarized_finds_idle_conversations_with_a_new_part(store, worker):
+    noop = lambda messages, session_id: None
+    with tenant_scope(TENANT_A):
+        old = _conversation(store, worker, "Risk for beleza_saude?")
+        older = _conversation(store, worker, "Risk for brinquedos?")
+        done = _conversation(store, worker, "Risk for perfumaria?")
+        recent = _conversation(store, worker, "Risk for cama_mesa_banho?")
+        store.create("Never answered")
+        store.summarize(done, noop)              # left the normal way: nothing new
+        _idle(old, 45); _idle(older, 90); _idle(done, 120); _idle(recent, 5)
+        assert [t.thread_id for t in store.left_unsummarized()] == [older, old]  # oldest first
+        assert [t.thread_id for t in store.left_unsummarized(limit=1)] == [older]
+        assert [t.thread_id for t in store.left_unsummarized(idle_minutes=1)] == [older, old, recent]
+        _turn(store, worker, done, "Risk for moveis_decoracao?")   # a new part, but just now
+        _idle(done, 60)
+        assert done in {t.thread_id for t in store.left_unsummarized()}
+    with tenant_scope(TENANT_B):
+        assert store.left_unsummarized() == []   # never another account's conversations
+
+
+def test_sign_in_summarises_each_left_conversation_once(store, worker, as_a):
+    calls = []
+
+    def summarizer(messages, session_id):
+        calls.append((session_id, _questions(messages), current_tenant()))
+
+    t1 = _conversation(store, worker, "Risk for beleza_saude?")
+    t2 = _conversation(store, worker, "Risk for brinquedos?", "Risk for perfumaria?")
+    _idle(t1, 40); _idle(t2, 50)
+    threads.summarize_left_behind(store, summarizer).join(timeout=30)
+    assert calls == [(t2, ["Risk for brinquedos?", "Risk for perfumaria?"], TENANT_A),
+                     (t1, ["Risk for beleza_saude?"], TENANT_A)]
+    assert threads.summarize_left_behind(store, summarizer) is None   # the next sign-in: nothing left
+    assert len(calls) == 2
+
+
+def test_the_app_checks_once_per_sign_in(monkeypatch):
+    import ui.threads as ui_threads
+
+    class _SessionState(dict):
+        __getattr__ = dict.get
+        __setattr__ = dict.__setitem__
+
+    seen = []
+    monkeypatch.setattr(ui_threads, "ss", _SessionState(tenant_id=TENANT_A))
+    monkeypatch.setattr(ui_threads, "store", lambda: "store")
+    monkeypatch.setattr(threads, "summarize_left_behind", lambda s, summarizer: seen.append(s))
+    ui_threads.summarize_left_behind()
+    ui_threads.summarize_left_behind()   # later reruns of the page
+    assert seen == ["store"]
+    ui_threads.ss.clear()                # signing out clears the session state
+    ui_threads.ss["tenant_id"] = TENANT_A
+    ui_threads.summarize_left_behind()   # signed in again
+    assert seen == ["store", "store"]
+
+    def broken(s, summarizer):
+        raise RuntimeError("database unreachable")
+    monkeypatch.setattr(threads, "summarize_left_behind", broken)
+    ui_threads.ss.clear(); ui_threads.ss["tenant_id"] = TENANT_A
+    ui_threads.summarize_left_behind()   # logged, never breaks the page
+
+
 # ---------- Phoenix ids: user.id = tenant GUID, session.id = thread id ----------
 @pytest.fixture
 def spans():

@@ -1,6 +1,7 @@
 # ui/threads.py
 # Conversations in the UI: the sidebar list, opening, renaming and deleting, and the
-# automatic summary into long-term memory when the user leaves a conversation.
+# automatic summary into long-term memory when the user leaves a conversation (or, for
+# a conversation left by closing the tab, at the next sign-in).
 import streamlit as st
 from langchain_core.messages import AIMessage
 
@@ -35,6 +36,19 @@ def leave_current():
     """Summarize what's new in the conversation being left, without waiting for it."""
     if ss.get("thread_id"):
         threads.summarize_in_background(store(), ss.thread_id, graph.close_session)
+
+
+def summarize_left_behind():
+    """Once per sign-in (or session restore): summarize, in the background, the
+    conversations this account left by closing the tab. Never blocks or breaks the page."""
+    if ss.get("left_behind_checked"):
+        return
+    ss.left_behind_checked = True
+    _scope()
+    try:
+        threads.summarize_left_behind(store(), graph.close_session)
+    except Exception as e:
+        print(f"[threads] left-behind summaries skipped: {type(e).__name__}: {e}")
 
 
 def ui_turns(thread_id: str) -> list[dict]:
