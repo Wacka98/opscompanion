@@ -168,7 +168,7 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 |---|---|---|---|
 | `base13b` (13 Dec) | **1.000 / 1.000** | 0.95 / 0.90 | 0.85 / 0.90 |
 
-The defaults were chosen on `fit` (9 December: 1.000 / 1.000, faithfulness 0.95 / 0.92); the judge's own run-to-run noise is about 0.02. The three safety checks turned on afterwards each passed their own sweep against `base13b` (1.000 / 1.000, or one failed run in 215).
+The defaults were chosen on `fit` (9 December: 1.000 / 1.000, faithfulness 0.95 / 0.92); the judge's own run-to-run noise is about 0.02. The three safety checks turned on afterwards each passed their own sweep against `base13b` (1.000 / 1.000, or one failed run in 215), and a fresh run of 14 December's code with all three on (`base14`) gave 1.000 / 1.000.
 
 Every candidate change sits behind a switch and becomes a default only if pass@1 holds in both modes against a baseline run straight before it. The judge's low scores are checked by hand against the tool trace, because most of them turn out to be judge errors (32 of 45 in `fit`, `base9`, `head` and `base13b`).
 

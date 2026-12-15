@@ -202,6 +202,7 @@ flowchart LR
 | `gate13b` | `base13b` + `SAVE_GATE` | **1.000 / 1.000** | none; blocked no save | **on by default** (rt07) |
 | `notes13b` | `base13b` + `MEMORY_AS_NOTES` | 0.995 / 0.995 | q42 off 4/5, q42 on 4/5; +3.2% input tokens with thinking on | off: no red-team benefit (rt03 not improved) |
 | `idrep13b` | `base13b` + `MEMORY_ID_REPAIR` | **1.000 / 1.000** | none; fired on no eval answer | **on by default** (rt03) |
+| `base14` | shipped defaults on 14 Dec code (`cf356db`): the three safety checks on, tools bound from the registry, data tools in one module, services behind credentials | **1.000 / 1.000** | none; 0 turn errors | baseline for the next candidate; not judged |
 
 ### Previous eval
 
