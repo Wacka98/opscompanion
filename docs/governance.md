@@ -50,7 +50,7 @@ flowchart TD
 
 **Eval check.** With memory requiring a tenant, the ten memory questions (q09, q10, q21, q24, q31, q36, q38, q41, q42, q43) were rerun twice per mode (`EVAL_LABEL=tenant`): 20/20 with thinking off and 20/20 with it on, the same as `fit`'s first two runs. The eval uses its own fixed tenant ID and its own collection.
 
-**Not isolated:** Phoenix is an admin view (sign-in required) and shows every user's traces, and the command-line chat (`agent.py`) is a single local user with its own fixed tenant ID.
+**Not isolated:** Phoenix is an admin view (sign-in required) and shows every user's traces, and the command-line chat (`agent.py`) is a single local user with its own fixed tenant ID. The MCP server (`python -m opscompanion.mcp_server`) is outside the tenant scheme on purpose: it serves only the five read-only data tools over the shared Olist data, never memory, conversations or any account's data, so it needs no account. It makes no model calls, so it spends nothing from any budget, and its calls are not traced; over HTTP it listens on 127.0.0.1 only and needs `MCP_API_KEY`.
 
 
 ## 💰 Cost control

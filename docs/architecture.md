@@ -15,6 +15,7 @@ flowchart LR
         P["prompting/<br/>system prompt,<br/>context window"]
         L["llm/<br/>backend selector,<br/>rate limiter"]
         TL["tools/<br/>tools.py memory tools,<br/>data.py data tools"]
+        MCPS["mcp_server.py<br/>data tools for MCP clients"]
         MS["memory_store.py"]
         GR["guardrails/<br/>verify_response,<br/>contracts"]
         OB["observability.py"]
@@ -69,6 +70,9 @@ flowchart LR
     G -. checkpoints .-> PG
     SES --> RD
     LIM --> RD
+    REG -. tool order .-> G
+    MCPC(["MCP client<br/>stdio, or HTTP + key"]) --> MCPS
+    MCPS --> TL
 ```
 
 ## How a question is answered

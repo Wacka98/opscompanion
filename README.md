@@ -99,6 +99,7 @@ flowchart LR
     AUTH --> RD[("Redis<br/>limits, sessions, cache")]
     G -. checkpoints .-> PG
     G -.-> PX[("Phoenix<br/>traces, evals")]
+    MC(["MCP client"]) --> MCP["mcp_server.py<br/>5 data tools, no account"] --> TL
 ```
 
 How a question is answered, where the guardrails sit, and where the code lives: **[docs/architecture.md](docs/architecture.md)**.
