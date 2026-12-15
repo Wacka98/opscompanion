@@ -125,6 +125,19 @@ Two separate limits keep a turn bounded:
 
 The conversation is stored whole (Postgres checkpointer), but the model never sees it whole. `agent_node` rebuilds the input for every model call from the stored messages, in this order; none of these steps changes what is stored.
 
+```mermaid
+flowchart LR
+    DB[("Stored conversation<br/>(Postgres, whole)")] --> W["Window<br/>last 3 turns in full<br/>+ older turns that state a preference"]
+    W -->|"dropped turns"| D["Digest<br/>latest category, seller_id,<br/>state, days_lookback"]
+    W --> S["Old-result stubs<br/>(off)"]
+    S --> P["Pruning<br/>older results → 300 chars<br/>older answers → 400 chars"]
+    D --> SP["System prompt + digest"]
+    Q["Latest question"] --> M["Memory search<br/>≤3 hits, score ≥0.3, 200 chars each"]
+    SP --> IN(["Model input"])
+    P --> IN
+    M --> IN
+```
+
 1. **Window** (`prepare_context` in `prompting/context.py`, `CONTEXT_MGMT`, on). The messages are split into turns, each starting at a user message. The last three turns (`WINDOW_TURNS`) go in full, tool calls and results included. An older turn is kept only if its question states a preference or a fact about the user ("from now on", "I prefer", "our main category…", "we mostly sell…": the `IMPORTANT` pattern), and then only as its question and final answer. Every other older turn is dropped.
 2. **Digest** (`build_digest`). From the dropped turns, the latest value of each key tool argument (`category`, `seller_id`, `state`, `days_lookback`) is added to the end of the system prompt as "Established context from earlier in this conversation". It lists arguments, not results, so the model has to run the tool again for figures. It is built without a model call, so the same history always gives the same digest.
 3. **Old-result stubs** (`stub_earlier_results`, `OLD_RESULT_STUBS`, off; rejected in the `stubs` sweep, see [Evaluation](evaluation.md)). Data results from before the latest question become a one-line stub naming the tool and its arguments.
