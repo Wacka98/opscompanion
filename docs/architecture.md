@@ -93,7 +93,7 @@ flowchart TD
     AM -->|"runs as a tool call"| TN
     TAG -->|"results go back to the model"| CTX
 
-    CTX["Build the model input, every time:<br/>system prompt + digest of older turns<br/>+ last 3 turns in full (incl. this turn's tool results)<br/>+ relevant memories as background"] --> LLM["agent_node: model call"]
+    CTX["Build the model input, every time:<br/>system prompt + digest of older turns' arguments<br/>+ last 3 turns in full (incl. this turn's tool results),<br/>older results and answers shortened<br/>+ relevant memories as background"] --> LLM["agent_node: model call"]
     LLM --> TC{"Did the model ask<br/>for tools?"}
     TC -->|"yes: tool calls"| TN
     TC -->|"no: it answered"| V["🛡️ Output guardrail: verify_response<br/>citations valid, save claims, tool contracts"]
@@ -120,6 +120,21 @@ Two separate limits keep a turn bounded:
 - Each model call also has a hard timeout (`LLM_CALL_HARD_TIMEOUT`, 180 s).
 - **Ollama → Groq fallback** (`MODEL_FALLBACK`, on by default; `llm/circuit_breaker.py`). When the app chose Ollama at startup in `auto` mode and a Groq key is set, a model call that fails on Ollama (timeout, connection error or HTTP 5xx) is re-run on Groq at once, so the question still gets an answer. Two failures in a row (`BREAKER_FAILURES`), or one while the host doesn't accept connections, open the breaker: every call then goes straight to Groq for 120 s (`BREAKER_COOLDOWN`). After that, one call checks Ollama's model list (3 s, `BREAKER_PROBE_TIMEOUT`); if it answers, calls go back to Ollama and the next failure opens the breaker again. State changes are logged, and each model call made with the fallback available has a `model.backend` span with `llm.backend`, `llm.fallback` and `breaker.state`. An explicit `OPSCOMPANION_BACKEND=ollama` or `groq` never falls back, and the eval scripts set `MODEL_FALLBACK=0`, so a sweep never mixes models. Fallback calls spend the shared Groq budget (see [Cost control](governance.md#-cost-control)).
 - **Tool results are capped** at 2,500 characters before the model sees them (`TOOL_RESULT_FIT`, on by default; 1,500 without it), so a top-10 result fits whole. A longer result is cut at a whole row, with a note to use the rows shown rather than call the tool again (see [Findings](evaluation.md#findings)).
+
+## Context management
+
+The conversation is stored whole (Postgres checkpointer), but the model never sees it whole. `agent_node` rebuilds the input for every model call from the stored messages, in this order; none of these steps changes what is stored.
+
+1. **Window** (`prepare_context` in `prompting/context.py`, `CONTEXT_MGMT`, on). The messages are split into turns, each starting at a user message. The last three turns (`WINDOW_TURNS`) go in full, tool calls and results included. An older turn is kept only if its question states a preference or a fact about the user ("from now on", "I prefer", "our main category…", "we mostly sell…": the `IMPORTANT` pattern), and then only as its question and final answer. Every other older turn is dropped.
+2. **Digest** (`build_digest`). From the dropped turns, the latest value of each key tool argument (`category`, `seller_id`, `state`, `days_lookback`) is added to the end of the system prompt as "Established context from earlier in this conversation". It lists arguments, not results, so the model has to run the tool again for figures. It is built without a model call, so the same history always gives the same digest.
+3. **Old-result stubs** (`stub_earlier_results`, `OLD_RESULT_STUBS`, off; rejected in the `stubs` sweep, see [Evaluation](evaluation.md)). Data results from before the latest question become a one-line stub naming the tool and its arguments.
+4. **Pruning** (`_prune_stale_history` in `graph.py`, always on). Of what is left, only the last two tool results and the last two answers stay whole. Older tool results are cut to 300 characters and older answers to 400, each with a note that it was shortened; an older answer's tool calls are kept.
+5. **Tool result cap** (`_truncate_tool_content`, `TOOL_RESULT_FIT`, on). Applied when a tool runs, so it holds for every later call too: a result over 2,500 characters (1,500 without the switch) is cut at a whole row and still parses up to its note.
+6. **Memories** (`_retrieve_and_format_memories`). The latest question is searched in long-term memory: at most three memories (`MAX_MEMORIES_INJECTED`) scoring at least 0.3 (`MEMORY_MIN_SCORE`), each cut to 200 characters. They go in as a second system message labelled as background to check with a tool, or, with `MEMORY_AS_NOTES` (off), attached to the user's message as unverified notes. This is separate from memory-first, where the graph itself calls `search_memory` as a tool and its result is an ordinary `M#` tool result.
+
+Across conversations, context is carried by long-term memory: when the user leaves a conversation, a tool-free model call summarises the turns not yet summarised (each as its question and final answer, without tool results) in one to three sentences, or `NONE`, and the summary is saved to Qdrant (`threads.summarize_in_background`; conversations left by closing the tab are summarised at the next sign-in, see [Limitations](limitations.md)).
+
+What bounds the input is the number of turns and characters, not a token count. The Ollama context is `OLLAMA_NUM_CTX` (16,384); with the window on, the largest call measured was 5,185 tokens ([Limitations](limitations.md)), but a few unusually long turns could still overflow it, and Ollama then drops the oldest tokens silently. On 15-turn threads the window cut input from 227,314 to 153,256 tokens per run (−33%) and removed every failed turn ([Findings](evaluation.md#findings)). The parts that change per question (digest, memories, tool results) are not in the prompt snapshot.
 
 ## Where the code lives
 
@@ -163,7 +178,7 @@ The two seller tools share one per-order query, so their figures for the same se
 - **Memory-first by construction.** For in-scope questions the graph calls `search_memory` itself before the model runs, so the check can't be skipped.
 - **Context statements are saved, not acted on.** When the user only states context ("Our main category is beleza_saude"), the agent acknowledges it and saves it to memory instead of running data tools. In evaluation, data-tool calls on such statements fell from 15 of 40 to 0, and saves rose from 0 to 35.
 - **Newest facts win.** Memory search lists saved facts newest first, with the time each was saved, and the prompt says a newer fact replaces an older one. When a user changes a fact ("our main category is now moveis_decoracao") and comes back in a new conversation, the agent uses the new one. Memory search also looks up each "my/our …" phrase in the question on its own ("my team's region"), so a fact about the user is found however it was worded when saved.
-- **Rolling context window.** Long conversations keep the last three turns in full plus a digest of important earlier facts. On 15-turn threads this cut input tokens by a third and removed every failed turn (see [Evaluation](evaluation.md)).
+- **Rolling context window.** Long conversations keep the last three turns in full, older turns that state a preference or a fact about the user (question and answer only), and a digest of the arguments used earlier (see [Context management](#context-management)). On 15-turn threads this cut input tokens by a third and removed every failed turn (see [Evaluation](evaluation.md)).
 - **Tool registry.** `config/tool_registry.yaml` records each tool's kind (data or memory) and its one-line prompt description; tests check it matches the tools the agent actually binds.
 - **Live progress.** Each tool call appears as it starts and finishes, with a timer and rotating tips.
 - **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
