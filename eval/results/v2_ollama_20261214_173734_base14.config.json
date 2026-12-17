@@ -27,7 +27,7 @@
     "ROW_REPAIR": false
   },
   "lineage": {
-    "git_commit": "cf356db",
+    "git_commit": "f41af60",
     "git_dirty": false,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

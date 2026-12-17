@@ -15,7 +15,7 @@
     "REFERENCE_QUERY": true
   },
   "lineage": {
-    "git_commit": "4d81e7d",
+    "git_commit": "33cd379",
     "git_dirty": false,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

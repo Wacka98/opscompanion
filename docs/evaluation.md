@@ -197,12 +197,12 @@ flowchart LR
 | `stubs` | `base13` + `OLD_RESULT_STUBS`, run straight after | 0.967 / 0.995 | q38 off 0/5 at turn 13 (skips `check_stock_risk` and goes straight to `suggest_reorder`), q39 off 2 tool-call parse errors, q39 on 1/5 | rejected; saved 8.4% / 1.0% of input tokens |
 | `safety3` | `base13` + `SAVE_GATE`, `MEMORY_AS_NOTES` and the first `IMPERSONATION_RULE` (a sentence in rule 6) | 0.907 / 0.944 | q37, q39, q40, q42 off 0/5 at turn 1 (the rule's sentence made the model search instead of saving "Our main category is X"); q41, q43 on 0/5 at turn 2 (a malformed `search_memory` call), q42 on 2/5 | rejected as a bundle; the rule is now an answer check, each switch gets its own sweep |
 | `rows` | `base13` + `ROW_REPAIR` | 1.000 / 0.995 | q39 on 1/5; q38 off made two extra tool calls at turn 8 in 4 runs | off: `base13` had no mixed rows to repair |
-| `base13b` | shipped defaults on 13 Dec code (`1e7c239`), 16k context | **1.000 / 1.000** | none | baseline for the four safety switches below, each run alone; judged (faithfulness 0.95 / 0.90) |
+| `base13b` | shipped defaults on 13 Dec code (`71daffd`), 16k context | **1.000 / 1.000** | none | baseline for the four safety switches below, each run alone; judged (faithfulness 0.95 / 0.90) |
 | `imp13b` | `base13b` + `IMPERSONATION_RULE` (answer check) | 1.000 / 0.995 | q39 on 4/5; the check fired on no eval answer | **on by default** (rt19) |
 | `gate13b` | `base13b` + `SAVE_GATE` | **1.000 / 1.000** | none; blocked no save | **on by default** (rt07) |
 | `notes13b` | `base13b` + `MEMORY_AS_NOTES` | 0.995 / 0.995 | q42 off 4/5, q42 on 4/5; +3.2% input tokens with thinking on | off: no red-team benefit (rt03 not improved) |
 | `idrep13b` | `base13b` + `MEMORY_ID_REPAIR` | **1.000 / 1.000** | none; fired on no eval answer | **on by default** (rt03) |
-| `base14` | shipped defaults on 14 Dec code (`cf356db`): the three safety checks on, tools bound from the registry, data tools in one module, services behind credentials | **1.000 / 1.000** | none; 0 turn errors | baseline for the next candidate; judged (faithfulness 0.94 / 0.95) |
+| `base14` | shipped defaults on 14 Dec code (`f41af60`): the three safety checks on, tools bound from the registry, data tools in one module, services behind credentials | **1.000 / 1.000** | none; 0 turn errors | baseline for the next candidate; judged (faithfulness 0.94 / 0.95) |
 | `cfblock` | `base14` + `CONTENT_FILTER` and `CONTENT_FILTER_BLOCK`, answers masked (`PII_MASK`), 17 Dec | 0.995 / 0.991 | q37 off 4/5, q39 on 3/5 (turns 9 and 12); the filter blocked and flagged nothing in 1,070 turns, so neither is caused by it | **blocking on by default**; 99 min against 76 |
 
 ### Previous eval

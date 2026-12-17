@@ -53,7 +53,7 @@ def results_dir(tmp_path):
     (tmp_path / f"{stem}.questions.json").write_text(json.dumps(QUESTIONS))
     (tmp_path / f"{stem}.ground_truth.json").write_text(json.dumps(GROUND_TRUTH))
     (tmp_path / f"{stem}.config.json").write_text(json.dumps(
-        {"switches": {"TOOL_RESULT_FIT": True}, "lineage": {"git_commit": "b522c49"}}))
+        {"switches": {"TOOL_RESULT_FIT": True}, "lineage": {"git_commit": "f0820b8"}}))
     judge = [{"id": "q02", "thinking": False, "run": 0, "turn": t, "faithfulness": f,
               "answer_relevancy": 1.0, "contextual_relevancy": None}
              for t, f in ((1, 0.5), (0, 1.0))]
@@ -173,7 +173,7 @@ def test_publish_and_skip_if_exists(results_dir):
     assert exp_on["repetitions"] == 2
     assert exp_on["metadata"]["pass_at_1"] == 0.75          # q01 1.0, q02 0.5
     assert exp_on["metadata"]["switches"] == {"TOOL_RESULT_FIT": True}
-    assert exp_on["metadata"]["git_commit"] == "b522c49"
+    assert exp_on["metadata"]["git_commit"] == "f0820b8"
     run = next(r for r in client.runs if r["error"])
     assert run["repetition_number"] == 2 and run["dataset_example_id"] == "ex1"
     assert run["output"]["turns"][1]["called_tools"] == ["check_stock_risk"]

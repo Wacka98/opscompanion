@@ -12,7 +12,7 @@
     "MEMORY_RECENCY": true
   },
   "lineage": {
-    "git_commit": "40f887c",
+    "git_commit": "a26bf07",
     "git_dirty": true,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

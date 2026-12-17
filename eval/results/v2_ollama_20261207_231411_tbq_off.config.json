@@ -14,7 +14,7 @@
     "RECENCY_TIEBREAK": false
   },
   "lineage": {
-    "git_commit": "968be35",
+    "git_commit": "218f024",
     "git_dirty": false,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

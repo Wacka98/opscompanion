@@ -16,7 +16,7 @@
     "CATEGORY_PASSTHROUGH": true
   },
   "lineage": {
-    "git_commit": "916a041",
+    "git_commit": "9072d30",
     "git_dirty": false,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

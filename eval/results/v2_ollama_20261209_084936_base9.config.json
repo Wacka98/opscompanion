@@ -17,7 +17,7 @@
     "TOOL_RESULT_FIT": false
   },
   "lineage": {
-    "git_commit": "47777c2",
+    "git_commit": "3e2ecf0",
     "git_dirty": false,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

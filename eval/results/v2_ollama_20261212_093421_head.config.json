@@ -20,7 +20,7 @@
     "REGIONAL_SHARE": false
   },
   "lineage": {
-    "git_commit": "094a973",
+    "git_commit": "3cbf084",
     "git_dirty": false,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

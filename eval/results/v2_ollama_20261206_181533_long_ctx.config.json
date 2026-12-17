@@ -9,7 +9,7 @@
     "EVAL_FULL_HISTORY": true
   },
   "lineage": {
-    "git_commit": "186889c",
+    "git_commit": "8f583f3",
     "git_dirty": true,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

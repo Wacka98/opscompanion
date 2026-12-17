@@ -10,7 +10,7 @@
     "ID_PASSTHROUGH": true
   },
   "lineage": {
-    "git_commit": "0a18828",
+    "git_commit": "80da1d5",
     "git_dirty": true,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",

@@ -29,7 +29,7 @@
     "CONTENT_FILTER_BLOCK": true
   },
   "lineage": {
-    "git_commit": "740d10a",
+    "git_commit": "d4799d0",
     "git_dirty": true,
     "data_sha256": "5bc1c42e2afe5d69",
     "agent_backend": "ollama",
