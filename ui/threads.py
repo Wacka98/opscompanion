@@ -20,6 +20,8 @@ def store() -> threads.ThreadStore:
     """One checkpointer (connection pool) and one checkpointed graph per process."""
     threads.ensure_schema()
     pii_vault.ensure_schema()
+    if not pii_vault.enabled():
+        print(pii_vault.OFF_NOTICE)
     return threads.ThreadStore(graph.build_graph(checkpointer=threads.make_checkpointer()))
 
 

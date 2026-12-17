@@ -280,3 +280,21 @@ def test_erase_button_with_the_database_down_erases_nothing(monkeypatch):
 def _personal_data_page():
     import ui.threads
     ui.threads.render_personal_data(busy=False)
+
+
+def test_cli_erase_asks_first_then_erases(vault, capsys, monkeypatch):
+    import importlib
+    import sys
+    import opscompanion.observability as observability
+    monkeypatch.setattr(observability, "setup_tracing", lambda: None)   # no global tracer
+    monkeypatch.delitem(sys.modules, "agent", raising=False)
+    agent = importlib.import_module("agent")
+    monkeypatch.delitem(sys.modules, "agent")
+    from opscompanion.memory_store import CLI_TENANT
+    vault.tokenize(f"call {PHONE}", CLI_TENANT)
+    agent.erase_my_data(ask=lambda prompt: "no")
+    assert vault.kept(CLI_TENANT) == 1 and "Nothing erased" in capsys.readouterr().out
+    agent.erase_my_data(ask=lambda prompt: "yes")
+    assert vault.kept(CLI_TENANT) == 0 and "Erased 1" in capsys.readouterr().out
+    agent.erase_my_data(ask=lambda prompt: pytest.fail("nothing to ask about"))
+    assert "No personal data is kept" in capsys.readouterr().out

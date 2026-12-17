@@ -14,32 +14,25 @@ The Olist dataset is not included (CC BY-NC-SA 4.0).
 
 The Docker container mounts `./data` read-only, so `data/olist.db` must exist on the host before you start it.
 
-## Session secret (both options)
+## Session secret and vault key (both options)
 
-Staying signed in across reloads needs a secret of at least 32 characters in `.env`. Without one the app still works, but every reload signs you out. After `cp .env.example .env`, this sets one: it replaces the `SESSION_SECRET=` placeholder line, or adds a line (first making sure `.env` ends with a newline, so it isn't glued onto the last one) if there is none:
-
-```bash
-python3 -c "import pathlib, re, secrets; p = pathlib.Path('.env'); t = p.read_text(); line = 'SESSION_SECRET=' + secrets.token_urlsafe(48); u = re.sub(r'(?m)^SESSION_SECRET=.*$', lambda m: line, t, count=1); p.write_text(u if u != t else t + ('' if t.endswith(chr(10)) else chr(10)) + line + chr(10))"
-```
-
-Keep it out of git and out of chats. Changing it signs everyone out.
-
-## Personal data vault key (both options, optional)
-
-With `PII_VAULT_KEY` set, a phone number or email a user types is kept for them, encrypted, and shown back only on their own screen; the conversation, memory, traces and the model see `[phone:1]`. Without it they are masked as `[phone]` and not kept. This sets one the same way as the session secret:
+After `cp .env.example .env`, this fills in the two secrets the app makes itself, only where they are missing (a placeholder such as `<choose_a_secret>` counts as missing). It never replaces a value, so running it again is safe, and it prints no secret:
 
 ```bash
-python3 -c "import pathlib, re; from cryptography.fernet import Fernet; p = pathlib.Path('.env'); t = p.read_text(); line = 'PII_VAULT_KEY=' + Fernet.generate_key().decode(); u = re.sub(r'(?m)^PII_VAULT_KEY=.*$', lambda m: line, t, count=1); p.write_text(u if u != t else t + ('' if t.endswith(chr(10)) else chr(10)) + line + chr(10))"
+python3 scripts/init_secrets.py
 ```
 
-Keep it out of git and back it up: values kept under a key can't be read without it, so changing or losing it leaves the stored ones as `[phone:1]` for good.
+- `SESSION_SECRET` (at least 32 characters) keeps you signed in across reloads. Without it the app still works, but every reload signs you out. Changing it signs everyone out.
+- `PII_VAULT_KEY` (a Fernet key) turns on the personal data vault: a phone number or email a user types is kept for them, encrypted, and shown back only on their own screen; the conversation, memory, traces and the model see `[phone:1]`. Without it they are masked as `[phone]` and not kept, and the app says so at startup. **Back it up**: values kept under a key can't be read without it, so changing or losing it leaves the stored ones as `[phone:1]` for good. Users erase their kept values with "Erase my personal data" in the sidebar (`erase my data` in the CLI).
+
+Keep both out of git and out of chats.
 
 ## Option A: Docker (app + Qdrant + Phoenix + Postgres + Redis)
 
 ```bash
 git clone https://github.com/Wacka98/opscompanion.git
 cd opscompanion
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY, PHOENIX_SECRET, PHOENIX_API_KEY; set SESSION_SECRET (see "Session secret")
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY, PHOENIX_SECRET, PHOENIX_API_KEY; then run `python3 scripts/init_secrets.py` (see "Session secret and vault key")
 # build data/olist.db first (see "Get the data"), then:
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
@@ -81,7 +74,7 @@ uv pip install -e .            # the app: the opscompanion package plus requirem
 # uv pip install -e ".[eval,test]"   # also the evaluation tools and pytest
 
 # 2. Configure
-cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY, PHOENIX_SECRET, PHOENIX_API_KEY; set SESSION_SECRET (see "Session secret")
+cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_URL, REDIS_PASSWORD, REDIS_URL, QDRANT_API_KEY, PHOENIX_SECRET, PHOENIX_API_KEY; then run `python3 scripts/init_secrets.py` (see "Session secret and vault key")
 
 # 3. Start Qdrant, Phoenix, Postgres and Redis (memory, tracing, accounts and conversations, limits and sessions)
 docker compose up -d qdrant phoenix postgres redis

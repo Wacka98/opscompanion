@@ -32,6 +32,23 @@ def format_reasoning_trace(messages: list) -> str:
                 trace.append(f"  ← Tool returned: {msg.content[:120]}...")
     return "\n".join(trace) if trace else "  (no tools called)"
 
+def erase_my_data(ask=input) -> None:
+    """Erase every phone number and email kept for the CLI's tenant, after a yes."""
+    kept = pii_vault.kept(CLI_TENANT)
+    if not kept:
+        print("OpsCompanion: No personal data is kept.\n")
+        return
+    if ask(f"Erase the {kept} kept phone number(s) and email(s) for good? Type yes: ").strip().lower() != "yes":
+        print("OpsCompanion: Nothing erased.\n")
+        return
+    try:
+        n = pii_vault.erase(CLI_TENANT)
+    except Exception as e:
+        print(f"OpsCompanion: Nothing erased: the database can't be reached ({type(e).__name__}).\n")
+        return
+    print(f"OpsCompanion: Erased {n} kept value(s). Memories keep placeholders such as [phone:1].\n")
+
+
 def run():
     use_tenant(CLI_TENANT)  # the CLI is single-user: its memories live under one local tenant
     if pii_vault.enabled():
@@ -39,11 +56,13 @@ def run():
             pii_vault.ensure_schema()
         except Exception as e:  # tokenize() then masks instead
             print(f"[pii_vault] unavailable ({type(e).__name__}): personal data is masked, not kept")
+    else:
+        print(pii_vault.OFF_NOTICE)
     print("\n" + "="*55)
     print("  OpsCompanion")
     print(f"  Model   : {GROQ_MODEL + ' via Groq' if BACKEND == 'groq' else OLLAMA_MODEL + ' via Ollama'}")
     print("  Mode    : Agentic (LangGraph ReAct)")
-    print("  Commands: 'think on/off' | 'trace on/off' | 'exit'")
+    print("  Commands: 'think on/off' | 'trace on/off' | 'erase my data' | 'exit'")
     print("="*55 + "\n")
 
     history      = []
@@ -65,6 +84,9 @@ def run():
         if user_input.lower() == "think off":
             thinking_on = False
             print("OpsCompanion: Thinking mode OFF.\n")
+            continue
+        if user_input.lower() == "erase my data":
+            erase_my_data()
             continue
         if user_input.lower() == "trace on":
             show_trace = True

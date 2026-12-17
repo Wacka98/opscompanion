@@ -91,6 +91,10 @@ def _fernet() -> Fernet | None:
         return None
 
 
+OFF_NOTICE = ("[pii_vault] off (no PII_VAULT_KEY): phone numbers and emails are masked, not "
+              "kept; python3 scripts/init_secrets.py sets a key")
+
+
 def enabled() -> bool:
     return _fernet() is not None
 
