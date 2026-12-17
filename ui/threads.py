@@ -107,11 +107,45 @@ def rename_thread(thread_id: str):
 def delete_thread(thread_id: str):
     _scope()
     try:
-        store().delete(thread_id)  # checkpoints and row; no summary for a deleted conversation
+        # checkpoints and row (no summary for a deleted conversation), then the personal
+        # data only it used; memories still using a value keep it
+        store().delete(thread_id, memories=graph._memory_store.texts)
     except threads.ThreadNotFound:
         pass
     if thread_id == ss.get("thread_id"):
         _clear_chat()
+
+
+ERASED = ("Your personal data was erased: {n} kept value(s). Conversations and memories "
+          "keep placeholders such as [phone:1].")
+ERASE_FAILED = "Nothing was erased: the database can't be reached. Try again later."
+
+
+def erase_personal_data():
+    """Erase every phone number and email kept for this account (pii_vault.erase)."""
+    try:
+        n = pii_vault.erase(ss.get("tenant_id"))
+    except Exception as e:
+        print(f"[pii_vault] erase failed: {type(e).__name__}")
+        ss.thread_notice = ERASE_FAILED
+        return
+    ss.thread_notice = ERASED.format(n=n)
+
+
+def render_personal_data(busy: bool):
+    """Sidebar: what the vault keeps for this account, and a way to erase it."""
+    if not pii_vault.enabled():
+        return
+    with st.popover("Personal data", icon=":material/shield_person:", width="stretch",
+                    disabled=busy):
+        n = pii_vault.kept(ss.get("tenant_id"))
+        st.caption(f"Phone numbers and emails you type are kept encrypted so that only you see "
+                   f"them; everything else sees placeholders such as [phone:1]. Kept now: {n}. "
+                   f"Deleting a conversation also erases the values only it used.")
+        st.button("Erase my personal data", key="erase_pii", type="primary", width="stretch",
+                  disabled=n == 0, on_click=erase_personal_data,
+                  help="Erases every kept value for good. Conversations and memories keep "
+                       "the placeholders.")
 
 
 # ---------- sidebar ----------

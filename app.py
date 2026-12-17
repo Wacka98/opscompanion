@@ -10,7 +10,8 @@ from ui.styles import inject_styles, logo
 from ui.chat_view import render_chat
 from ui.data_view import render_data
 from ui.login import render_login, restore_session, session_cookie_tags
-from ui.threads import new_chat, render_thread_list, sign_out, summarize_left_behind
+from ui.threads import (new_chat, render_personal_data, render_thread_list, sign_out,
+                        summarize_left_behind)
 from opscompanion.memory_store import use_tenant
 
 st.set_page_config(page_title="OpsCompanion", page_icon=":material/warehouse:", layout="wide")
@@ -51,6 +52,7 @@ with st.sidebar:
               help="Higher reasoning effort. Slower; changes citation behavior.")
     st.toggle("Show tool trace", value=True, key="show_trace", disabled=busy)
     st.divider()
+    render_personal_data(busy)
     st.button("Sign out", width="stretch", disabled=busy, on_click=sign_out)
     st.caption("Theme: top-right ⋮ → Settings → Theme")
 

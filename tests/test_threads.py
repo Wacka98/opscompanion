@@ -256,6 +256,54 @@ def test_delete_removes_checkpoints_and_row(store, worker, as_a):
     assert store.list_threads() == []
 
 
+
+# ---------- deleting a conversation erases the personal data only it used ----------
+@pytest.fixture
+def vault(store, monkeypatch):
+    """The personal data vault in the same throwaway schema as the conversations."""
+    from cryptography.fernet import Fernet
+    from opscompanion import pii_vault
+    monkeypatch.setattr(pii_vault, "connect", threads.connect)
+    monkeypatch.setenv("PII_VAULT_KEY", Fernet.generate_key().decode())
+    pii_vault._cache.clear()
+    pii_vault.ensure_schema()
+    yield pii_vault
+    pii_vault._cache.clear()
+
+
+def test_delete_erases_values_no_other_conversation_or_memory_uses(store, worker, vault, as_a):
+    q1 = vault.tokenize("Call +55 11 91234-5678 or maria@example.com about beleza_saude", TENANT_A)
+    q2 = vault.tokenize("Also +55 11 91234-5678 and joao@example.com about moveis_decoracao", TENANT_A)
+    assert (q1, q2) == ("Call [phone:1] or [email:1] about beleza_saude",
+                        "Also [phone:1] and [email:2] about moveis_decoracao")
+    tid1, tid2 = _conversation(store, worker, q1), _conversation(store, worker, q2)
+    store.rename(tid1, "first"); store.rename(tid2, "second")   # tokens only in the messages now
+    assert threads.ThreadStore._pii_tokens(tid1) == {"[phone:1]", "[email:1]"}
+    store.delete(tid1, memories=lambda: [])
+    assert vault.kept(TENANT_A) == 2                      # [phone:1] is still in the other one
+    assert vault.detokenize("[email:1]", TENANT_A) == "[email:1]"
+    store.delete(tid2, memories=lambda: ["User's backup email is [email:2]"])
+    assert vault.kept(TENANT_A) == 1                      # a memory still uses [email:2]
+    assert vault.detokenize("[email:2]", TENANT_A) == "joao@example.com"
+
+
+def test_delete_keeps_values_when_the_check_fails(store, worker, vault, as_a):
+    tid = _conversation(store, worker, vault.tokenize("Call +55 11 91234-5678 about beleza_saude", TENANT_A))
+
+    def qdrant_down():
+        raise ConnectionError("qdrant unreachable")
+    store.delete(tid, memories=qdrant_down)               # the conversation still goes
+    with pytest.raises(threads.ThreadNotFound):
+        store.get(tid)
+    assert vault.kept(TENANT_A) == 1
+
+
+def test_delete_never_touches_another_tenants_values(store, worker, vault, as_a):
+    vault.tokenize("call +55 11 91234-5678", TENANT_B)
+    tid = _conversation(store, worker, vault.tokenize("Call +55 11 91234-5678 about beleza_saude", TENANT_A))
+    store.delete(tid, memories=lambda: [])
+    assert vault.kept(TENANT_A) == 0 and vault.kept(TENANT_B) == 1
+
 # ---------- isolation: tenant B can't reach tenant A's conversation, even with its id ----------
 OPERATIONS = {
     "get": lambda s, t: s.get(t),

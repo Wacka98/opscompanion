@@ -17,6 +17,8 @@ is loaded or continued, so a half-written turn (a tool call without its
 result, say) never reaches the model.
 """
 import contextvars
+import logging
+import re
 import threading
 import uuid
 from dataclasses import dataclass
@@ -29,7 +31,7 @@ from psycopg_pool import ConnectionPool
 from langgraph.checkpoint.postgres import PostgresSaver
 
 from opscompanion.accounts import database_url
-from opscompanion import limits
+from opscompanion import limits, pii_vault
 from opscompanion.memory_store import current_tenant
 from opscompanion.observability import trace_ids
 from opscompanion.prompting.context import compact_turn, split_turns
@@ -57,6 +59,27 @@ CREATE TABLE IF NOT EXISTS app_threads (
     summarized_upto     integer NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS app_threads_tenant_recent ON app_threads (tenant_id, updated_at DESC);
+"""
+log = logging.getLogger(__name__)
+
+# Personal data vault tokens ([phone:1], [email:2]) wherever a conversation keeps text:
+# its title and every checkpoint, including branches left by edits.
+_TOKEN_BYTES = re.compile(rb"\[(?:phone|email):\d+\]")
+_THREAD_TEXT = """
+SELECT convert_to(title, 'UTF8') FROM app_threads WHERE thread_id = %(t)s::text::uuid
+UNION ALL SELECT blob FROM checkpoint_blobs WHERE thread_id = %(t)s::text AND blob IS NOT NULL
+UNION ALL SELECT blob FROM checkpoint_writes WHERE thread_id = %(t)s::text
+UNION ALL SELECT convert_to(checkpoint::text, 'UTF8') FROM checkpoints WHERE thread_id = %(t)s::text
+"""
+_TOKEN_IN_USE = """
+SELECT EXISTS (SELECT 1 FROM app_threads t WHERE t.tenant_id = %(tenant)s::uuid AND (
+    strpos(t.title, %(s)s::text) > 0
+    OR EXISTS (SELECT 1 FROM checkpoint_blobs b WHERE b.thread_id = t.thread_id::text
+               AND position(%(b)s::bytea IN b.blob) > 0)
+    OR EXISTS (SELECT 1 FROM checkpoint_writes w WHERE w.thread_id = t.thread_id::text
+               AND position(%(b)s::bytea IN w.blob) > 0)
+    OR EXISTS (SELECT 1 FROM checkpoints c WHERE c.thread_id = t.thread_id::text
+               AND strpos(c.checkpoint::text, %(s)s::text) > 0)))
 """
 _COLUMNS = "thread_id, title, root_checkpoint_id, turns, summarized_upto, updated_at"
 
@@ -299,13 +322,44 @@ class ThreadStore:
                 (clean, thread.thread_id)).fetchone()
         return _thread(row)
 
-    def delete(self, thread_id) -> None:
-        """Remove the conversation: its checkpoints, then its row."""
+    def delete(self, thread_id, memories=None) -> None:
+        """Remove the conversation: its checkpoints, then its row. Then the personal data
+        kept for it (pii_vault): the values of its tokens that no other conversation of
+        the tenant, and no memory (memories(): the tenant's memory texts), still uses.
+        If that check can't be made, the values are kept ("Erase my personal data"
+        removes them all)."""
         thread = self.get(thread_id)  # owner check first
+        tokens = self._pii_tokens(thread.thread_id)
         self.graph.checkpointer.delete_thread(thread.thread_id)
         with connect() as conn:
             conn.execute("DELETE FROM app_threads WHERE thread_id = %s AND tenant_id = %s",
                          (thread.thread_id, current_tenant()))
+        if tokens:
+            self._forget_unused(tokens, memories)
+
+    @staticmethod
+    def _pii_tokens(thread_id: str) -> set[str]:
+        try:
+            with connect() as conn:
+                rows = conn.execute(_THREAD_TEXT, {"t": thread_id}).fetchall()
+        except Exception as e:
+            log.warning("[threads] personal data of a deleted conversation kept: %s", type(e).__name__)
+            return set()
+        return {m.decode() for (b,) in rows if b for m in _TOKEN_BYTES.findall(bytes(b))}
+
+    @staticmethod
+    def _forget_unused(tokens: set[str], memories) -> None:
+        tenant = current_tenant()
+        try:
+            with connect() as conn:
+                used = {t for t in tokens if conn.execute(
+                    _TOKEN_IN_USE, {"tenant": tenant, "s": t, "b": t.encode()}).fetchone()[0]}
+            if memories is not None and tokens - used:
+                remembered = "\n".join(memories())
+                used |= {t for t in tokens if t in remembered}
+            pii_vault.forget(tenant, tokens - used)
+        except Exception as e:
+            log.warning("[threads] personal data of a deleted conversation kept: %s", type(e).__name__)
 
     # ---------- long-term memory ----------
     def claim_summary(self, thread_id) -> list:

@@ -210,6 +210,19 @@ class MemoryStore:
         points = sorted(points, key=lambda p: p.payload.get("created_at", ""), reverse=True)
         return [p.payload["text"] for p in points[:k] if p.payload.get("text")]
 
+    def texts(self, page: int = 500) -> list[str]:
+        """Every memory text of this tenant (for checking what still refers to kept
+        personal data before it is erased)."""
+        tenant = current_tenant()
+        out, offset = [], None
+        while True:
+            points, offset = self.client.scroll(
+                collection_name=self.collection, scroll_filter=_only(tenant),
+                limit=page, offset=offset, with_payload=True)
+            out += [p.payload.get("text", "") for p in points]
+            if offset is None:
+                return out
+
 
 def format_recency(hits: list[str], dates: dict[str, str], tiebreak: bool = False) -> str:
     """Render hits (already newest first) as '- [YYYY-MM-DD HH:MM:SS UTC] text' lines.

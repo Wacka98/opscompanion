@@ -197,3 +197,86 @@ def test_app_stores_and_sends_tokens_and_shows_the_owner_the_number(app_jobs):
         view.session_state["tenant_id"], view.session_state["stored"] = tenant, sent
         view.run()
         assert view.markdown[0].value == expected
+
+
+# ---------- erasing: forget() for a deleted conversation's values, erase() for all ----------
+def test_forget_erases_only_the_given_values_of_that_tenant(vault):
+    tok = vault.tokenize(f"call {PHONE}, mail {EMAIL}", A)
+    other = vault.tokenize(f"call {PHONE}", B)
+    assert vault.forget(A, ["[phone:1]"]) == 1
+    assert vault.forget(A, ["[phone:1]"]) == 0                           # already erased
+    assert vault.detokenize(tok, A) == f"call [phone:1], mail {EMAIL}"   # this process: at once
+    pii_vault._cache.clear()
+    assert vault.detokenize(tok, A) == f"call [phone:1], mail {EMAIL}"   # and in the database
+    assert vault.detokenize(other, B) == f"call {PHONE}"                 # B's own copy untouched
+    with vault.connect() as conn:
+        row = conn.execute("SELECT value_mac, value_enc, erased_at FROM app_pii_vault "
+                           "WHERE tenant_id = %s AND kind = 'phone'", (A,)).fetchone()
+    assert row[0] is None and row[1] is None and row[2] is not None      # nothing of it left
+
+
+def test_erase_removes_everything_and_numbers_are_never_reused(vault):
+    vault.tokenize(f"call {PHONE}, mail {EMAIL}", A)
+    vault.tokenize("call +55 21 99999-0000", B)
+    assert vault.kept(A) == 2
+    assert vault.erase(A) == 2
+    assert vault.kept(A) == 0 and vault.kept(B) == 1
+    assert vault.detokenize("[phone:1] [email:1]", A) == "[phone:1] [email:1]"
+    # the same phone typed again is a new value: an old [phone:1] in a memory can't
+    # come to mean it
+    assert vault.tokenize(f"call {PHONE}", A) == "call [phone:2]"
+    assert vault.detokenize("[phone:1] [phone:2]", A) == f"[phone:1] {PHONE}"
+
+
+def test_an_erase_elsewhere_reaches_this_process_within_the_cache_time(vault, monkeypatch):
+    tok = vault.tokenize(f"call {PHONE}", A)
+    assert vault.detokenize(tok, A) == f"call {PHONE}"                  # cached here
+    with vault.connect() as conn:                                        # another process erases
+        conn.execute("UPDATE app_pii_vault SET value_mac = NULL, value_enc = NULL, erased_at = now()")
+    assert vault.detokenize(tok, A) == f"call {PHONE}"
+    later = pii_vault.time.monotonic() + pii_vault.CACHE_SECONDS + 1
+    monkeypatch.setattr(pii_vault.time, "monotonic", lambda: later)
+    assert vault.detokenize(tok, A) == tok
+
+
+def test_a_vault_made_before_erasing_existed_is_upgraded(vault):
+    with vault.connect() as conn:
+        conn.execute("DROP TABLE app_pii_vault")
+        conn.execute(vault.SCHEMA.split("-- erased rows")[0])           # the first version
+    vault.ensure_schema()
+    vault.tokenize(f"call {PHONE}", A)
+    assert vault.erase(A) == 1
+
+
+def test_erase_button_erases_and_says_so(vault):
+    from streamlit.testing.v1 import AppTest
+    vault.tokenize(f"call {PHONE}, mail {EMAIL}", A)
+    at = AppTest.from_function(_personal_data_page, default_timeout=30)
+    at.session_state["tenant_id"] = A
+    at.run()
+    assert not at.exception
+    assert "Kept now: 2" in at.caption[0].value
+    at.button(key="erase_pii").click().run()
+    assert at.session_state["thread_notice"].startswith("Your personal data was erased: 2")
+    assert vault.kept(A) == 0
+    assert at.button(key="erase_pii").disabled                           # nothing left to erase
+
+
+def test_erase_button_with_the_database_down_erases_nothing(monkeypatch):
+    import ui.threads as ui_threads
+
+    class _SessionState(dict):
+        __getattr__ = dict.get
+        __setattr__ = dict.__setitem__
+
+    def down():
+        raise psycopg.OperationalError("connection refused")
+    monkeypatch.setattr(pii_vault, "connect", down)
+    monkeypatch.setattr(ui_threads, "ss", _SessionState(tenant_id=A))
+    ui_threads.erase_personal_data()
+    assert ui_threads.ss["thread_notice"] == ui_threads.ERASE_FAILED
+
+
+def _personal_data_page():
+    import ui.threads
+    ui.threads.render_personal_data(busy=False)
