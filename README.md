@@ -200,7 +200,6 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 
 **Later**
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
-- Bring-your-own-data: upload with column mapping, plus user-configurable tool contracts (`GUARDRAIL_RULES` is already supported)
 - Judge calibration against hand-labelled answers
 - Sign-in through an identity provider (OAuth/OIDC), each identity mapped to an account with its own tenant ID
 
