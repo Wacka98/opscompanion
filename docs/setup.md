@@ -24,6 +24,16 @@ python3 -c "import pathlib, re, secrets; p = pathlib.Path('.env'); t = p.read_te
 
 Keep it out of git and out of chats. Changing it signs everyone out.
 
+## Personal data vault key (both options, optional)
+
+With `PII_VAULT_KEY` set, a phone number or email a user types is kept for them, encrypted, and shown back only on their own screen; the conversation, memory, traces and the model see `[phone:1]`. Without it they are masked as `[phone]` and not kept. This sets one the same way as the session secret:
+
+```bash
+python3 -c "import pathlib, re; from cryptography.fernet import Fernet; p = pathlib.Path('.env'); t = p.read_text(); line = 'PII_VAULT_KEY=' + Fernet.generate_key().decode(); u = re.sub(r'(?m)^PII_VAULT_KEY=.*$', lambda m: line, t, count=1); p.write_text(u if u != t else t + ('' if t.endswith(chr(10)) else chr(10)) + line + chr(10))"
+```
+
+Keep it out of git and back it up: values kept under a key can't be read without it, so changing or losing it leaves the stored ones as `[phone:1]` for good.
+
 ## Option A: Docker (app + Qdrant + Phoenix + Postgres + Redis)
 
 ```bash

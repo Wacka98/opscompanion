@@ -4,6 +4,7 @@ import streamlit as st
 
 from opscompanion.tools.tools import _memory_store  # the one MemoryStore instance the agent already uses
 from ui.config import EXAMPLES, FOLLOWUPS, GENERIC
+from ui.helpers import shown
 
 ss = st.session_state
 
@@ -37,7 +38,7 @@ def memory_suggestions(busy: bool, n: int = 2) -> list[dict]:
         if prompt in asked:
             continue
         short = fact if len(fact) <= 70 else fact[:67].rstrip() + "…"
-        out.append({"label": f"🧠 {short}", "prompt": prompt})
+        out.append({"label": f"🧠 {shown(short)}", "prompt": prompt})
         if len(out) >= n:
             break
     ss.mem_sugg = (key, out)

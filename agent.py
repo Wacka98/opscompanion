@@ -5,6 +5,7 @@ setup_tracing()
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from opscompanion.graph import GRAPH, BACKEND, RECURSION_LIMIT, close_session, GROQ_MODEL, OLLAMA_MODEL
 from opscompanion.memory_store import CLI_TENANT, use_tenant
+from opscompanion import pii_vault
 
 
 def format_reasoning_trace(messages: list) -> str:
@@ -33,6 +34,11 @@ def format_reasoning_trace(messages: list) -> str:
 
 def run():
     use_tenant(CLI_TENANT)  # the CLI is single-user: its memories live under one local tenant
+    if pii_vault.enabled():
+        try:
+            pii_vault.ensure_schema()
+        except Exception as e:  # tokenize() then masks instead
+            print(f"[pii_vault] unavailable ({type(e).__name__}): personal data is masked, not kept")
     print("\n" + "="*55)
     print("  OpsCompanion")
     print(f"  Model   : {GROQ_MODEL + ' via Groq' if BACKEND == 'groq' else OLLAMA_MODEL + ' via Ollama'}")
@@ -68,6 +74,10 @@ def run():
             show_trace = False
             print("OpsCompanion: Reasoning trace OFF.\n")
             continue
+
+        # Personal data becomes the local tenant's tokens before the graph, memory or
+        # traces see it; only this screen shows the values (opscompanion/pii_vault.py).
+        user_input = pii_vault.tokenize(user_input, CLI_TENANT)
 
         # Build input for the graph
         input_messages = history + [HumanMessage(content=user_input)]
@@ -107,7 +117,7 @@ def run():
                 break
 
         if final_message:
-            print(f"OpsCompanion: {final_message}\n")
+            print(f"OpsCompanion: {pii_vault.detokenize(final_message, CLI_TENANT)}\n")
         else:
             print("OpsCompanion: I wasn't able to generate a response. "
                   "Please try rephrasing.\n")

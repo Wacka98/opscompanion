@@ -3,7 +3,7 @@ import streamlit as st
 from ui.config import AVATAR
 from ui.edit import begin_edit, cancel_edit, confirm_edit
 from ui.feedback import render_feedback
-from ui.helpers import render_steps, trace_label, typewriter
+from ui.helpers import render_steps, shown, trace_label, typewriter
 from ui.jobs import run_job_ui, submit
 from ui.styles import logo
 from ui.suggestions import suggest_prompts
@@ -54,9 +54,9 @@ def render_chat():
             elif t.get("error"):
                 st.warning(t["error"])
             elif animate_last and not is_user and i == last_idx:
-                st.write_stream(typewriter(t["content"]))
+                st.write_stream(typewriter(shown(t["content"])))
             else:
-                st.markdown(t["content"])
+                st.markdown(shown(t["content"]))
 
             if is_user and ss.editing != i:
                 st.button("✎ Edit", key=f"edit_btn_{i}", type="tertiary",
@@ -89,6 +89,6 @@ def render_chat():
     if busy:
         with live_slot:
             with st.chat_message("user"):
-                st.markdown(ss.job["prompt"])
+                st.markdown(shown(ss.job["prompt"]))
             with st.chat_message("assistant", avatar=AVATAR):
                 run_job_ui(ss.job)

@@ -6,10 +6,10 @@ import streamlit as st
 from langchain_core.messages import AIMessage
 
 import opscompanion.graph as graph
-from opscompanion import threads
+from opscompanion import pii_vault, threads
 from opscompanion.memory_store import use_tenant
 from ui import login
-from ui.helpers import clean_content, extract_steps
+from ui.helpers import clean_content, extract_steps, shown
 
 ss = st.session_state
 GONE = "That conversation no longer exists."
@@ -19,6 +19,7 @@ GONE = "That conversation no longer exists."
 def store() -> threads.ThreadStore:
     """One checkpointer (connection pool) and one checkpointed graph per process."""
     threads.ensure_schema()
+    pii_vault.ensure_schema()
     return threads.ThreadStore(graph.build_graph(checkpointer=threads.make_checkpointer()))
 
 
@@ -96,7 +97,7 @@ def open_thread(thread_id: str):
 def rename_thread(thread_id: str):
     _scope()
     try:
-        store().rename(thread_id, ss.get(f"title_{thread_id}", ""))
+        store().rename(thread_id, pii_vault.tokenize(ss.get(f"title_{thread_id}", ""), ss.get("tenant_id")))
     except ValueError:
         ss.thread_notice = "A title can't be empty."
     except threads.ThreadNotFound:
@@ -130,12 +131,13 @@ def render_thread_list(busy: bool):
     for t in items:
         current = t.thread_id == ss.get("thread_id")
         name, menu = st.columns([6, 1], vertical_alignment="center", gap="small")
-        name.button(t.title, key=f"open_{t.thread_id}", width="stretch", disabled=busy,
-                    type="secondary" if current else "tertiary", help=t.title,
+        title = shown(t.title)
+        name.button(title, key=f"open_{t.thread_id}", width="stretch", disabled=busy,
+                    type="secondary" if current else "tertiary", help=title,
                     on_click=open_thread, args=(t.thread_id,))
         with menu.popover("", icon=":material/more_vert:", type="tertiary", disabled=busy,
                           help="Rename or delete"):
-            st.text_input("Title", value=t.title, key=f"title_{t.thread_id}",
+            st.text_input("Title", value=title, key=f"title_{t.thread_id}",
                           max_chars=threads.MAX_TITLE_CHARS)
             st.button("Rename", key=f"rename_{t.thread_id}", width="stretch",
                       on_click=rename_thread, args=(t.thread_id,))

@@ -23,10 +23,11 @@ PII_PATTERNS = [
 ]
 
 
-def mask_pii(text: str) -> str:
-    """Replace email addresses, personal tax IDs (CPF) and phone numbers with [email],
-    [id] and [phone]. Company registration numbers (CNPJ), product and seller IDs
-    (32 hex characters), dates and ordinary figures are left alone."""
+def replace_pii(text: str, replace) -> str:
+    """Each email address, personal tax ID (CPF) and phone number in the text replaced by
+    replace(label, value), label being "[email]", "[id]" or "[phone]". Company registration
+    numbers (CNPJ), product and seller IDs (32 hex characters), dates and ordinary figures
+    are left alone. Used by mask_pii and by the personal data vault (pii_vault.tokenize)."""
     kept = []
 
     def keep(m):
@@ -34,9 +35,18 @@ def mask_pii(text: str) -> str:
         return f"\x00{len(kept) - 1}\x00"
     text = text or ""
     for label, pattern in PII_PATTERNS:
-        text = pattern.sub(keep if label is KEEP else label, text)
+        if label is KEEP:
+            text = pattern.sub(keep, text)
+        else:
+            text = pattern.sub(lambda m, label=label: replace(label, m.group(0)), text)
     text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], text)
     return text
+
+
+def mask_pii(text: str) -> str:
+    """Replace email addresses, personal tax IDs (CPF) and phone numbers with [email],
+    [id] and [phone] (see replace_pii for what is left alone)."""
+    return replace_pii(text, lambda label, value: label)
 
 
 # ---------- save gate ----------

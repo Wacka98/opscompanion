@@ -6,6 +6,13 @@ import streamlit as st
 from langchain_core.messages import AIMessage, ToolMessage
 
 
+def shown(text: str) -> str:
+    """Stored text as its owner sees it: the signed-in tenant's personal data tokens
+    ([phone:1], [email:2]) turned back into their values (opscompanion/pii_vault.py)."""
+    from opscompanion import pii_vault
+    return pii_vault.detokenize(text, st.session_state.get("tenant_id"))
+
+
 def clean_content(content: str) -> str:
     if "<think>" in content:
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL)

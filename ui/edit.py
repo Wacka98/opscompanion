@@ -2,6 +2,7 @@ import streamlit as st
 
 from opscompanion import threads
 from opscompanion.memory_store import use_tenant
+from ui.helpers import shown
 from ui.jobs import admit, start_job
 from ui.threads import store
 
@@ -12,7 +13,7 @@ def begin_edit(i: int):
     if ss.get("job"):
         return
     ss.editing = i
-    ss[f"edit_text_{i}"] = ss.turns[i]["content"]
+    ss[f"edit_text_{i}"] = shown(ss.turns[i]["content"])
 
 
 def cancel_edit():

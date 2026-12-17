@@ -7,7 +7,7 @@ import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 from agent import RECURSION_LIMIT
-from opscompanion import limits, threads
+from opscompanion import limits, pii_vault, threads
 from opscompanion.db import _default_engine, use_engine
 from opscompanion.memory_store import use_tenant
 from opscompanion.observability import trace_ids, turn_span
@@ -111,6 +111,10 @@ def start_job(prompt: str, thinking: bool, admitted: bool = False):
         return
     use_engine(ss.get("engine", _default_engine))  # callbacks run before the page body
     use_tenant(ss.get("tenant_id"))
+    # Personal data becomes this tenant's tokens before anything stores or sends it: the
+    # conversation, its title, memory, traces and the model see "[phone:1]", only the
+    # owner's screen shows the number (opscompanion/pii_vault.py).
+    stored = pii_vault.tokenize(prompt, ss.get("tenant_id"))
     convs = store()
     if ss.get("thread_id"):
         try:
@@ -118,15 +122,15 @@ def start_job(prompt: str, thinking: bool, admitted: bool = False):
         except threads.ThreadNotFound:  # deleted in another tab: start afresh
             ss.thread_id, ss.turns = None, []
     if not ss.get("thread_id"):
-        ss.thread_id = convs.create(prompt).thread_id
+        ss.thread_id = convs.create(stored).thread_id
         config, parent, n_prev = convs.run_config(ss.thread_id)
     config["recursion_limit"] = RECURSION_LIMIT
     # Only the new question: the checkpointer holds the rest of the conversation,
     # tool calls and results included (the same history the eval passes).
-    state_input = {"messages": [HumanMessage(content=prompt)], "thinking": thinking}
+    state_input = {"messages": [HumanMessage(content=stored)], "thinking": thinking}
     q, cancel = queue.Queue(), threading.Event()
     now = time.time()
-    ss.job = {"prompt": prompt, "thinking": thinking, "q": q, "cancel": cancel,
+    ss.job = {"prompt": prompt, "stored": stored, "thinking": thinking, "q": q, "cancel": cancel,
               "msgs": [], "state": "running", "error": None, "start": now, "last_event": now,
               "thread_id": ss.thread_id, "parent": parent, "end": None, "span_id": None}
     ctx = contextvars.copy_context()  # carries the active database and tenant into the thread
@@ -186,7 +190,7 @@ def finish_job(job: dict):
             if not job["end"]:
                 raise threads.ThreadChanged("the run ended without a final checkpoint")
             cp, n = job["end"]
-            store().record_turn(job["thread_id"], job["parent"], cp, n, question=job["prompt"],
+            store().record_turn(job["thread_id"], job["parent"], cp, n, question=job.get("stored", job["prompt"]),
                                 elapsed=elapsed, thinking=job["thinking"], span_id=job["span_id"])
             checkpoint_id = cp
         except (threads.ThreadChanged, threads.ThreadNotFound):
