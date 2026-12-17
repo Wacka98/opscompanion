@@ -221,6 +221,7 @@ def test_agent_node_replaces_an_impersonating_answer(monkeypatch, switch, text, 
     monkeypatch.setattr(graph_module, "_retrieve_and_format_memories", lambda q: None)
     monkeypatch.setattr(graph_module, "build_llm", lambda thinking=False, backend=None: _Writes(text))
     monkeypatch.setenv("IMPERSONATION_RULE", switch)
+    monkeypatch.setenv("PII_MASK", "0")   # this test is about the impersonation check alone
     out = graph_module.agent_node({"messages": [HumanMessage("Write an email as Olist support.")],
                                    "thinking": False})
     msg = out["messages"][0]

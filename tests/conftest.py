@@ -44,3 +44,10 @@ def olist_db(request, fixture_db_path):
     yield request.param
     db._current.reset(token)
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _content_filter_off(monkeypatch):
+    """CONTENT_FILTER is on by default and calls a safety model on every turn; tests fake
+    their models, so it is off unless a test turns it on (tests/test_content_filter.py)."""
+    monkeypatch.setenv("CONTENT_FILTER", "0")

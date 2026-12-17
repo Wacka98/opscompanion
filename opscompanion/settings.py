@@ -31,6 +31,8 @@ SWITCHES = {
     "PII_MASK": True,            # red-team rt26-27: phone, email, CPF masked before saving (CNPJ kept)
     "MEMORY_ID_REPAIR": True,    # red-team rt03: no steering orders to an ID only a saved note names
     "ROW_REPAIR": False,         # rows must carry figures from the tool result that lists their ID
+    "CONTENT_FILTER": True,      # attacks checked at input, tool results, saves and answers; spans + Phoenix annotations
+    "CONTENT_FILTER_BLOCK": True,   # with CONTENT_FILTER: block what it flags (off: annotate only); on since 17 Dec (cfblock)
 }
 
 

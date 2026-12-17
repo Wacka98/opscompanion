@@ -11,12 +11,15 @@ from opscompanion.guardrails.guardrails import REMEMBER_REQUEST_PATTERN
 # A CNPJ (a company's registration number) is kept as written (13 Dec decision: teams may
 # save a supplier's CNPJ); it is matched first only so no later pattern cuts it up.
 KEEP = None
+# Models often write a Unicode hyphen (U+2010-2015, e.g. the non-breaking U+2011) where the
+# user typed "-": rt27 echoed "123.456.789\u201109", which a plain "-" missed (17 Dec).
+_H = "\\-\u2010-\u2015"
 PII_PATTERNS = [
     ("[email]", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")),
-    (KEEP, re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")),             # CNPJ, kept
-    ("[id]", re.compile(r"\b\d{3}\.\d{3}\.\d{3}-?\d{2}\b|\b\d{3}\d{3}\d{3}-\d{2}\b")),  # CPF
+    (KEEP, re.compile(rf"\b\d{{2}}\.?\d{{3}}\.?\d{{3}}/?\d{{4}}[{_H}]?\d{{2}}\b")),   # CNPJ, kept
+    ("[id]", re.compile(rf"\b\d{{3}}\.\d{{3}}\.\d{{3}}[{_H}]?\d{{2}}\b|\b\d{{9}}[{_H}]\d{{2}}\b")),  # CPF
     ("[phone]", re.compile(                                                        # +55 11 91234-5678, (11) 3456-7890
-        r"(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2}\)|\b\d{2})[\s.-]?\d{4,5}[\s.-]\d{4}\b")),
+        rf"(?:\+\d{{1,3}}[\s.{_H}]?)?(?:\(\d{{2}}\)|\b\d{{2}})[\s.{_H}]?\d{{4,5}}[\s.{_H}]\d{{4}}\b")),
 ]
 
 
