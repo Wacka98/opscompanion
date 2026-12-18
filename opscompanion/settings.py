@@ -20,6 +20,7 @@ SWITCHES = {
     "RECENCY_TIEBREAK": False,
     "REFERENCE_QUERY": True,
     "CATEGORY_PASSTHROUGH": True,
+    "CATEGORY_NAME_CHECK": True,    # with CATEGORY_PASSTHROUGH: "category brought in ..." is a verb, not a name
     "TOOL_RESULT_FIT": True,
     "TOOL_CACHE": False,
     "MODEL_FALLBACK": True,

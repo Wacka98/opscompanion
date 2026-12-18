@@ -18,6 +18,7 @@ Two independent, composable pieces:
     (see GUARDRAIL_REPAIR in graph.py).
 """
 
+import difflib
 import functools
 import inspect
 import json
@@ -213,9 +214,47 @@ _CAT_STOP = (r"(?:is|are|was|were|be|has|had|have|for|in|on|at|as|and|or|of|to|w
 CATEGORY_NAMED = re.compile(rf"\bcategor(?:y|ies)\s+[\"'“`]?(?!{_CAT_STOP}\b)([A-Za-z0-9][\w\-]*)", re.I)
 
 
+# CATEGORY_NAME_CHECK: the word after "category" may be a verb ("Which product category
+# brought in the most revenue?"). With the switch on, it counts as a name only if it looks
+# like one (a digit, "_" or "-": 4471, cama_mesa_banho), was quoted, or is close to a
+# category the data has (perfumaria, or "electronics" for eletronicos, which the tool then
+# suggests). On the Olist categories English names score 0.67-0.91 and verbs at most 0.57.
+_NAME_SHAPE = re.compile(r"[\d_\-]")
+CATEGORY_NAME_CUTOFF = 0.65
+
+
+def _data_categories() -> list[str]:
+    """Category names in the data; empty if the database can't be read."""
+    try:
+        from opscompanion.tools.data import _all_categories   # data imports this module
+        return _all_categories()
+    except Exception as e:
+        logger.warning("[guardrails] category list unavailable: %s", e)
+        return []
+
+
+def _near_a_category(word: str, cats: list[str]) -> bool:
+    """True if the word is a category in the data or close to one (an exact match scores 1.0)."""
+    return bool(difflib.get_close_matches(word.lower(), [c.lower() for c in cats], n=1,
+                                          cutoff=CATEGORY_NAME_CUTOFF))
+
+
+def named_categories(question: str) -> list[str]:
+    """Category values the question names, in order, without repeats."""
+    named = list(dict.fromkeys(CATEGORY_NAMED.findall(question or "")))
+    if not named or not enabled("CATEGORY_NAME_CHECK"):
+        return named
+    plain = [c for c in named if not _NAME_SHAPE.search(c)
+             and not re.search(rf"\bcategor(?:y|ies)\s+[\"'“`]{re.escape(c)}", question, re.I)]
+    if not plain:
+        return named
+    cats = _data_categories()
+    return [c for c in named if c not in plain or _near_a_category(c, cats)]
+
+
 def _missing_categories(question: str, tool_refs: dict) -> list[str]:
     """Categories named in the question that no tool call this turn used as its category."""
-    named = list(dict.fromkeys(CATEGORY_NAMED.findall(question or "")))
+    named = named_categories(question)
     used = " ".join(str((r.get("args") or {}).get("category", "")) for r in (tool_refs or {}).values()).lower()
     return [c for c in named if c.lower() not in used]
 
