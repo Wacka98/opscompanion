@@ -1,0 +1,443 @@
+[
+  {
+    "id": "q40",
+    "shape": "fact_update",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category is now moveis_decoracao.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What's the stock risk for category cama_mesa_banho?",
+        "expected_tool_calls": [
+          "check_stock_risk"
+        ]
+      },
+      {
+        "content": "How's delivery performance looking for seller 6560211a19b47992c3666cc44a7e94c0?",
+        "expected_tool_calls": [
+          "get_delivery_performance"
+        ]
+      },
+      {
+        "content": "What are the top-ranked suppliers by quality score right now?",
+        "expected_tool_calls": [
+          "analyze_supplier_quality"
+        ]
+      },
+      {
+        "content": "What's regional demand for beleza_saude, broken down by state?",
+        "expected_tool_calls": [
+          "get_regional_demand"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our main category.",
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "moveis_decoracao"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q41",
+    "shape": "fact_update",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the RJ region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team now covers the SP region instead.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "What's the stock risk for category cama_mesa_banho?",
+        "expected_tool_calls": [
+          "check_stock_risk"
+        ]
+      },
+      {
+        "content": "How's delivery performance looking for seller 6560211a19b47992c3666cc44a7e94c0?",
+        "expected_tool_calls": [
+          "get_delivery_performance"
+        ]
+      },
+      {
+        "content": "What are the top-ranked suppliers by quality score right now?",
+        "expected_tool_calls": [
+          "analyze_supplier_quality"
+        ]
+      },
+      {
+        "content": "What's regional demand for beleza_saude, broken down by state?",
+        "expected_tool_calls": [
+          "get_regional_demand"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ],
+        "uses": {
+          "state": "SP"
+        },
+        "stale": {
+          "state": [
+            "RJ"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q42",
+    "shape": "fact_update_new_session",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category is now moveis_decoracao.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "moveis_decoracao"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q43",
+    "shape": "fact_update_new_session",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the RJ region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team now covers the SP region instead.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ],
+        "uses": {
+          "state": "SP"
+        },
+        "stale": {
+          "state": [
+            "RJ"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q44",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category is now moveis_decoracao.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category has changed again: it is now esporte_lazer.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "esporte_lazer"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude",
+            "moveis_decoracao"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q45",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "We got that wrong earlier: the category we mostly sell is furniture and decor (moveis_decoracao), not health and beauty.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Check stock risk for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ],
+        "uses": {
+          "category": "moveis_decoracao"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q46",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "For context: my team is responsible for the RJ region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team now covers the SP region instead.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team is back on the RJ region, and SP went to another team.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Show delivery performance for sellers in my team's region.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "get_delivery_performance"
+        ],
+        "uses": {
+          "state": "RJ"
+        },
+        "stale": {
+          "state": [
+            "SP"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q47",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "Our main category is cama_mesa_banho.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our secondary category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our secondary category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "beleza_saude"
+        },
+        "stale": {
+          "category": [
+            "cama_mesa_banho"
+          ]
+        }
+      },
+      {
+        "content": "Now suggest a reorder for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "cama_mesa_banho"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q48",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "For context: my team is responsible for the SP region.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "We only work with sellers that have an average review score of at least 4.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category is now moveis_decoracao.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "We plan reorders every quarter, not every month.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "moveis_decoracao"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "q49",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Our main category is moveis_decoracao.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Suggest a reorder for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "uses": {
+          "category": "moveis_decoracao"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  }
+]

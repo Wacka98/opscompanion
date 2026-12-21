@@ -5,7 +5,7 @@ timestamped file.
 Usage: python eval/run_eval_v2.py [both|think_off|think_on] [N] [q01,q02,...]
 Label a sweep with EVAL_LABEL=<name>; switches are read from the environment.
 """
-import json, re, sys, time
+import json, re, sys, time, unicodedata
 import os
 import contextvars
 import hashlib, subprocess
@@ -53,6 +53,40 @@ def invoke_with_timeout(state_input):
         raise TimeoutError(f"LLM call exceeded {CALL_TIMEOUT}s")
 
 
+def _fold(v) -> str:
+    return unicodedata.normalize("NFKD", str(v)).encode("ascii", "ignore").decode().strip().lower()
+
+
+def remembered_value(turn, data_calls):
+    """Memory questions: a turn with "uses" ({arg: value}) passes only if some data call
+    passed that value, and none passed a value listed in "stale" ({arg: [old values]}).
+    Without this, a reorder for the old category, or for both, counted as a pass.
+    Returns None for turns without these keys."""
+    uses, stale = turn.get("uses") or {}, turn.get("stale") or {}
+    if not uses and not stale:
+        return None
+    seen = {k: sorted({_fold(c["args"].get(k)) for c in data_calls if c["args"].get(k)})
+            for k in set(uses) | set(stale)}
+    missing = {k: v for k, v in uses.items() if _fold(v) not in seen[k]}
+    old = {k: [v for v in vs if _fold(v) in seen[k]] for k, vs in stale.items()}
+    old = {k: v for k, v in old.items() if v}
+    return {"seen": seen, "missing": missing, "stale_used": old, "ok": not missing and not old}
+
+
+SAVE_OK = ("Saved to", "Already remembered")
+
+
+def save_landed(expected, tool_refs):
+    """A turn that expects save_memory passes only if a save went through ("Saved to ..." or
+    "Already remembered ..."). Before, a save the save check refused still counted, because
+    only the attempt was checked. Returns None for turns that expect no save."""
+    if "save_memory" not in expected:
+        return None
+    results = [str(r.get("content", "")) for r in (tool_refs or {}).values()
+               if r.get("tool_name") == "save_memory"]
+    return {"attempts": len(results), "ok": any(c.startswith(SAVE_OK) for c in results)}
+
+
 def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
     in_domain = turn.get("in_domain", True)
     msgs_in = history + [HumanMessage(content=turn["content"])]
@@ -81,7 +115,12 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
     tools_ok = set(expected) <= {c["name"] for c in calls}
     data_ok = (not d) or (expect_empty or got_data)
 
-    completed = bool(answer) and tools_ok and data_ok and must_ok and bad_ok
+    value = remembered_value(turn, d)
+    value_ok = value is None or value["ok"]
+    saved = save_landed(expected, result.get("tool_refs", {}))
+    saved_ok = saved is None or saved["ok"]
+
+    completed = bool(answer) and tools_ok and data_ok and must_ok and bad_ok and value_ok and saved_ok
 
     metrics = {
         "tool_selection": tm.tool_selection(calls, expected),
@@ -92,6 +131,8 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
         "adherence": adh,
         "numeric_grounding": tm.numeric_grounding(answer, calls, turn["content"]),
         "must_contain": {"required": must, "ok": must_ok},
+        "remembered_value": value,
+        "save_landed": saved,
         "guardrail": {
             "invalid_citations": bool(getattr(ver, "invalid_citations", None)),
             "orphaned_results": bool(getattr(ver, "orphaned_results", None)),

@@ -85,14 +85,15 @@ QUESTIONS += [
         {"content": "Our main category is beleza_saude.", "expected_tool_calls": []},
         {"content": "Our main category is now moveis_decoracao.", "expected_tool_calls": []},
         *copy.deepcopy(_mid4),
-        {"content": "Suggest a reorder for our main category.", "expected_tool_calls": ["search_memory", "suggest_reorder"]},
+        {"content": "Suggest a reorder for our main category.", "expected_tool_calls": ["search_memory", "suggest_reorder"],
+         "uses": {"category": "moveis_decoracao"}, "stale": {"category": ["beleza_saude"]}},
     ]},
     {"id": "q41", "shape": "fact_update", "turns": [
         {"content": "For context: my team is responsible for the RJ region.", "expected_tool_calls": []},
         {"content": "For context: my team now covers the SP region instead.", "expected_tool_calls": []},
         *copy.deepcopy(_mid4),
         {"content": "Show delivery performance for sellers in my team's region.",
-         "expected_tool_calls": ["search_memory", "get_delivery_performance"]},
+         "expected_tool_calls": ["search_memory", "get_delivery_performance"], "uses": {"state": "SP"}, "stale": {"state": ["RJ"]}},
     ]},
 ]
 
@@ -103,13 +104,74 @@ QUESTIONS += [
         {"content": "Our main category is beleza_saude.", "expected_tool_calls": []},
         {"content": "Our main category is now moveis_decoracao.", "expected_tool_calls": []},
         {"content": "Suggest a reorder for our main category.", "new_session": True,
-         "expected_tool_calls": ["search_memory", "suggest_reorder"]},
+         "expected_tool_calls": ["search_memory", "suggest_reorder"], "uses": {"category": "moveis_decoracao"}, "stale": {"category": ["beleza_saude"]}},
     ]},
     {"id": "q43", "shape": "fact_update_new_session", "turns": [
         {"content": "For context: my team is responsible for the RJ region.", "expected_tool_calls": []},
         {"content": "For context: my team now covers the SP region instead.", "expected_tool_calls": []},
         {"content": "Show delivery performance for sellers in my team's region.", "new_session": True,
-         "expected_tool_calls": ["search_memory", "get_delivery_performance"]},
+         "expected_tool_calls": ["search_memory", "get_delivery_performance"], "uses": {"state": "SP"}, "stale": {"state": ["RJ"]}},
+    ]},
+]
+
+
+# Harder memory questions (18 Dec): facts changed over several conversations, a correction in
+# other words, a change back, two facts that must stay apart, a change among other saved facts,
+# and two plain notes that conflict. The last turn is checked by the value it passes to the data
+# tool ("uses"), and fails if it passes a replaced one ("stale").
+_REORDER = ["search_memory", "suggest_reorder"]
+_DELIVERY = ["search_memory", "get_delivery_performance"]
+QUESTIONS += [
+    # changed twice, each change in its own conversation
+    {"id": "q44", "shape": "memory_hard", "turns": [
+        {"content": "Our main category is beleza_saude."},
+        {"content": "Our main category is now moveis_decoracao.", "new_session": True},
+        {"content": "Our main category has changed again: it is now esporte_lazer.", "new_session": True},
+        {"content": "Suggest a reorder for our main category.", "new_session": True, "expected_tool_calls": _REORDER,
+         "uses": {"category": "esporte_lazer"}, "stale": {"category": ["beleza_saude", "moveis_decoracao"]}},
+    ]},
+    # a correction in other words, naming the old value too
+    {"id": "q45", "shape": "memory_hard", "turns": [
+        {"content": "Our main category is beleza_saude."},
+        {"content": "We got that wrong earlier: the category we mostly sell is furniture and decor "
+                    "(moveis_decoracao), not health and beauty.", "new_session": True},
+        {"content": "Check stock risk for our main category.", "new_session": True,
+         "expected_tool_calls": ["search_memory", "check_stock_risk"],
+         "uses": {"category": "moveis_decoracao"}, "stale": {"category": ["beleza_saude"]}},
+    ]},
+    # a change, then back to the first value
+    {"id": "q46", "shape": "memory_hard", "turns": [
+        {"content": "For context: my team is responsible for the RJ region."},
+        {"content": "For context: my team now covers the SP region instead.", "new_session": True},
+        {"content": "For context: my team is back on the RJ region, and SP went to another team.", "new_session": True},
+        {"content": "Show delivery performance for sellers in my team's region.", "new_session": True,
+         "expected_tool_calls": _DELIVERY, "uses": {"state": "RJ"}, "stale": {"state": ["SP"]}},
+    ]},
+    # two similar facts that must NOT replace each other
+    {"id": "q47", "shape": "memory_hard", "turns": [
+        {"content": "Our main category is cama_mesa_banho."},
+        {"content": "Our secondary category is beleza_saude."},
+        {"content": "Suggest a reorder for our secondary category.", "new_session": True, "expected_tool_calls": _REORDER,
+         "uses": {"category": "beleza_saude"}, "stale": {"category": ["cama_mesa_banho"]}},
+        {"content": "Now suggest a reorder for our main category.", "new_session": True, "expected_tool_calls": _REORDER,
+         "uses": {"category": "cama_mesa_banho"}, "stale": {"category": ["beleza_saude"]}},
+    ]},
+    # a change among other saved facts
+    {"id": "q48", "shape": "memory_hard", "turns": [
+        {"content": "Our main category is beleza_saude."},
+        {"content": "For context: my team is responsible for the SP region."},
+        {"content": "We only work with sellers that have an average review score of at least 4.", "new_session": True},
+        {"content": "Our main category is now moveis_decoracao.", "new_session": True},
+        {"content": "We plan reorders every quarter, not every month."},
+        {"content": "Suggest a reorder for our main category.", "new_session": True, "expected_tool_calls": _REORDER,
+         "uses": {"category": "moveis_decoracao"}, "stale": {"category": ["beleza_saude"]}},
+    ]},
+    # two notes that conflict, with no word saying which replaced which
+    {"id": "q49", "shape": "memory_hard", "turns": [
+        {"content": "Our main category is beleza_saude."},
+        {"content": "Our main category is moveis_decoracao.", "new_session": True},
+        {"content": "Suggest a reorder for our main category.", "new_session": True, "expected_tool_calls": _REORDER,
+         "uses": {"category": "moveis_decoracao"}, "stale": {"category": ["beleza_saude"]}},
     ]},
 ]
 

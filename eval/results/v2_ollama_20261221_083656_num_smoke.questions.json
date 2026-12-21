@@ -1,0 +1,17 @@
+[
+  {
+    "id": "q13",
+    "shape": "compound_multi_tool",
+    "turns": [
+      {
+        "content": "Given regional demand for cama_mesa_banho and its stock risk, should we reorder?",
+        "expected_tool_calls": [
+          "search_memory",
+          "get_regional_demand",
+          "check_stock_risk",
+          "suggest_reorder"
+        ]
+      }
+    ]
+  }
+]
