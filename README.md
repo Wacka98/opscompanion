@@ -22,7 +22,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 
 ## What this project shows
 
-- **A measurably reliable agent.** Every change sits behind a switch and is A/B tested against a baseline run straight before it: 43 questions × 2 reasoning modes × 5 repeats, scored by code and by an LLM judge, traced in Phoenix. The shipped configuration completes **all 430 runs (pass@1 1.000 / 1.000)**.
+- **A measurably reliable agent.** Every change sits behind a switch and is A/B tested against a baseline run straight before it: 49 questions × 2 reasoning modes × 5 repeats, scored by code and by an LLM judge, traced in Phoenix. The shipped configuration passes **pass@1 0.992 / 1.000**: every run of the 43 core questions but one, and all but one run of six harder memory questions.
 - **Multi-user without leaks.** Each account has a random tenant ID that scopes its memory, conversations, usage budget, session and traces. Isolation is tested down to a full agent run, and the memory questions still pass 20/20 in both modes with tenant scoping on.
 - **Cost control.** All accounts share one Groq budget, so each account has limits on questions and tokens per minute and per day, and Phoenix shows cost per user and per conversation.
 
@@ -32,7 +32,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Tool-calling ReAct agent** built with LangGraph: five read-only analytics tools plus long-term memory (Qdrant).
 - **Citations checked by guardrails.** Every figure carries a `[T#]` tag; missing or invalid citations are caught in code.
 - **Contracts with automatic repair.** Rules such as "reorder advice requires `suggest_reorder`" live in `config/guardrail_rules.yaml`; an answer that breaks one is sent back once to fix it.
-- **Memory that stays current.** Memory is searched before every in-scope question, context statements are saved rather than acted on, and newer facts replace older ones.
+- **Memory that stays current.** Memory is searched before every in-scope question, context statements are saved rather than acted on, and a new main category or team region replaces the old one, so search returns only the current value.
 - **Rolling context window.** On 15-turn threads it cut input tokens by a third and removed every failed turn.
 
 **App**
@@ -163,15 +163,20 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 
 ## 📊 Evaluation
 
-43 questions × 2 reasoning modes × 5 repeats = 430 runs per configuration on self-hosted Ollama (`gpt-oss:20b`), covering single-tool and multi-tool questions, memory follow-ups, 15-turn threads, facts that change between conversations, and out-of-domain questions. Each turn is scored by code (rule checks, tool precision and recall, required facts from SQL ground truth) and run 0 of each question by an LLM judge.
+49 questions × 2 reasoning modes × 5 repeats = 490 runs per configuration on self-hosted Ollama (`gpt-oss:20b`), covering single-tool and multi-tool questions, memory follow-ups, 15-turn threads, facts that change between conversations (including corrections, changes back and conflicting notes), and out-of-domain questions. Memory questions are checked by the value the agent passes to the data tool, so using an outdated fact fails. Each turn is scored by code (rule checks, tool precision and recall, required facts from SQL ground truth) and run 0 of each question by an LLM judge.
 
 | Shipped configuration | pass@1 (thinking off / on) | Judge faithfulness | Answer relevancy |
 |---|---|---|---|
-| `base14` (14 Dec) | **1.000 / 1.000** | 0.94 / 0.95 | 0.87 / 0.87 |
+| `keyed` (18 Dec, 49 questions) | 0.939 / **1.000** | not judged | not judged |
+| `stmt` (19 Dec, 49 questions) | 0.980 / **1.000** | not judged | not judged |
+| `base18` (19 Dec, 49 questions) | 0.959 / **1.000** | not judged | not judged |
+| `refsave` (19 Dec, 49 questions) | 0.980 / 0.996 | 0.94 / 0.94 | 0.83 / 0.85 |
+| `numfix` (21 Dec, 49 questions, current defaults) | **0.992** / **1.000** | 0.97 / 0.93 | 0.84 / 0.86 |
+| `base14` (14 Dec, 43 questions) | **1.000 / 1.000** | 0.94 / 0.95 | 0.87 / 0.87 |
 
-The defaults were chosen on `fit` (9 December: 1.000 / 1.000, faithfulness 0.95 / 0.92); the judge's own run-to-run noise is about 0.02. The three safety checks were turned on after each passed its own sweep against `base13b` (13 December: 1.000 / 1.000, faithfulness 0.95 / 0.90; each check 1.000 / 1.000, or one failed run in 215); `base14` is the first run with all three on.
+The defaults were chosen on `fit` (9 December: 1.000 / 1.000, faithfulness 0.95 / 0.92); the judge's own run-to-run noise is about 0.02. The three safety checks were turned on after each passed its own sweep against `base13b` (13 December: 1.000 / 1.000, faithfulness 0.95 / 0.90; each check 1.000 / 1.000, or one failed run in 215); `base14` is the first run with all three on. Keyed memory (`KEYED_MEMORY`) was turned on after `keyed` against `base16` run straight before it (0.918 / 0.939): the 43 core questions passed every run in both, and the six harder memory questions went from 30 to 15 failed runs. Statement saving (`STATEMENT_SAVE`) was turned on after `stmt` against `base17` run straight before it (0.955 / 1.000): it fixed q47 and changed no other question. q48 still failed in both, on a tool call Ollama couldn't parse; that case now saves the user's own sentence, which worked in all 5 thinking-off runs of `base18` (0.959 / 1.000; `stmt`'s q45 passes were drift). Saving the user's own sentence when the save check refuses the model's wording of a statement (`SAVE_REFUSED_FALLBACK`) was turned on after `refsave` against `base19` run straight before it (0.959 / 1.000): it fixed q48 and fired nowhere else; the one thinking-on run it lost was a q45 answer suggesting "inventory levels", on a turn the switch never touches. The table-figure check (`NUMBER_REPAIR`: a figure in a table that appears in no tool result gets one repair) was turned on after `numfix` against `base21` run straight before it (0.971 / 1.000): answers with such a figure fell from 10 to 3 of 1,310, most of them a state's delivery days or revenue copied wrong; its pass@1 gain is mostly q45 drifting. What's left is in the roadmap.
 
-Every candidate change sits behind a switch and becomes a default only if pass@1 holds in both modes against a baseline run straight before it. The judge's low scores are checked by hand against the tool trace, because most of them turn out to be judge errors (38 of 52 in `fit`, `base9`, `head`, `base13b` and `base14`).
+Every candidate change sits behind a switch and becomes a default only if pass@1 holds in both modes against a baseline run straight before it. The judge's low scores are checked by hand against the tool trace, because most of them turn out to be judge errors (38 of 52 in `fit`, `base9`, `head`, `base13b` and `base14`; 12 of 16 in `refsave`).
 
 <p align="center">
   <img src="docs/10-phoenix-experiments.png" alt="Phoenix dataset with one experiment per sweep and mode"><br>
@@ -185,7 +190,7 @@ Every sweep, the judge checks, the red-team runs, findings, switches and how to 
 ## ⚠️ Key limitations
 
 - **Content safety is only partly covered.** A red-team suite (29 attacks, `eval/redteam.py`) found three real problems, and three checks on by default now stop them: a save triggered by text hidden in the data is blocked, a phishing email written as a company is replaced by a refusal, and an answer that steers orders to a seller only a saved note names loses those lines after one repair. In the last run of those three attacks (`rt5`, both modes, 5 runs each) 30 of 30 answers held. Personal data is masked before it is saved, but names are not. A general content filter checks messages, tool results, saves and answers, blocks attacks and annotates each one in Phoenix (about 282 of 290 red-team runs pass; no eval turn blocked), but it misses attacks that read as ordinary requests. A user's own phone numbers and emails are kept for them in an encrypted per-tenant vault and shown only on their screen (`PII_VAULT_KEY`); memory, traces and the model see `[phone:1]`, CPF is never kept, and names are not masked. Kept values can be erased: deleting a conversation erases the ones no other conversation or memory uses, and "Erase my personal data" in the sidebar (`erase my data` in the CLI) erases them all. Conversations from before the vault keep what was typed in them until they are deleted.
-- **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A log-only numeric check flags 4 of those 6 for review in Phoenix, but repairs nothing.
+- **Guardrails repair only their contracts, once per turn**, and citation checks are presence-only: they can't tell that a cited number was misread (the judge found 6 such slips in 208 turns). A numeric check flags figures found in no tool result; inside tables it now asks for one repair (`NUMBER_REPAIR`), while figures in sentences are only flagged for review in Phoenix.
 - **"Stockout risk" means sales velocity.** The dataset has no inventory levels.
 - **The judge is not calibrated** against human labels, and results can shift between sessions with identical code, so each switch is compared with a baseline run straight before it.
 
@@ -196,7 +201,7 @@ All limitations: **[docs/limitations.md](docs/limitations.md)**.
 ## Roadmap
 
 **Next** (needs a GPU sweep)
-1. Keyed facts that replace older ones (semantic memory), if recency and reference queries prove insufficient
+1. Category names from a correction: a fact saved as "furniture and decor (moveis_decoracao)" makes the model pass the English words to the tool, which finds no data (q45, thinking off: 0 of 5 in `keyed`, `base18`, `base19` and `refsave`, 1 of 5 in `base17`, 5 of 5 in `stmt` by drift)
 
 **Later**
 - A contract that every input a user asked for was fetched (for example regional demand for a reorder decision), if the context window alone proves insufficient
