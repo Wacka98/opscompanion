@@ -5,7 +5,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from opscompanion.guardrails.guardrail_rules import load_contracts
 from opscompanion.tools.tool_registry import prompt_tool_list
 
-TOOLS = prompt_tool_list()   # from config/tool_registry.yaml (summary, or the STOCK_DESC_V2 wording)
+TOOLS = prompt_tool_list()   # from config/tool_registry.yaml
 
 from opscompanion.paths import TEMPLATES_DIR as TEMPLATE_DIR
 
@@ -30,7 +30,6 @@ def build_system_prompt(
         tools=tools if tools is not None else TOOLS,
         max_categories=max_categories,
         contracts=load_contracts(),
-        sales_velocity_wording=enabled("STOCK_DESC_V2"),
         context_ack=enabled("CONTEXT_ACK"),
         memory_recency=enabled("MEMORY_RECENCY"),
     ).strip()

@@ -3,13 +3,11 @@
 # fails if that order changes, since it reaches the model).
 #   kind     data (cited [T#]) or memory (cited [M#])
 #   summary  one-line description in the system prompt's tool list
-#   summary_sales_velocity  wording used when STOCK_DESC_V2=1
 # tests/test_tool_registry.py checks the agent binds exactly these.
 tools:
   - name: check_stock_risk
     kind: data
     summary: Find products at risk of stockout by category
-    summary_sales_velocity: Rank products by sales velocity (units sold) by category
   - name: get_delivery_performance
     kind: data
     summary: Analyse delivery delays by seller or state

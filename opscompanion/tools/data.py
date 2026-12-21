@@ -104,18 +104,6 @@ def _resolve_category(name: str):
 
 
 # ---------- check_stock_risk: products ranked by recent units sold, with a risk level ----------
-STOCK_DESC_V2 = enabled("STOCK_DESC_V2")
-STOCK_RISK_DESCRIPTION_V2 = (
-    "Rank products in a category by recent sales velocity (units sold) and label each "
-    "HIGH, MEDIUM or LOW. There is no inventory data: this measures demand, not stock levels.\n"
-    "Args:\n"
-    "    category: product category name filter (empty = all categories)\n"
-    "    days_lookback: how many recent days to analyse (default 3650, about 10 years, "
-    "since the Olist dataset spans 2016-2018)\n"
-    "Returns a JSON list of products ranked by units sold, with risk level."
-)
-
-
 @tool
 @validate_tool_input
 def check_stock_risk(category: Union[str, int] = "", days_lookback: int = 3650) -> str:
@@ -159,10 +147,6 @@ def check_stock_risk(category: Union[str, int] = "", days_lookback: int = 3650) 
     if df.empty:
         return json.dumps({"result": "No data found for the given parameters."})
     return df.to_json(orient="records")
-
-if STOCK_DESC_V2:
-    check_stock_risk.description = STOCK_RISK_DESCRIPTION_V2
-
 
 # ---------- get_delivery_performance: per-seller delay, late % and reviews, worst first ----------
 @tool

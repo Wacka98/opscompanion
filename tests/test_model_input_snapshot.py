@@ -14,7 +14,6 @@ import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 import opscompanion.graph as graph_module
-import opscompanion.tools.tools as tools_module
 from opscompanion.prompting.prompts import build_system_prompt
 from opscompanion.settings import SWITCHES
 from opscompanion.tools.tool_registry import prompt_tool_list
@@ -51,8 +50,6 @@ def _schema() -> list[dict]:
 
 
 def test_tool_schema_matches_snapshot(shipped_defaults):
-    if tools_module.STOCK_DESC_V2 != SWITCHES["STOCK_DESC_V2"]:
-        pytest.skip("STOCK_DESC_V2 was set when the tools loaded; the snapshot is for shipped defaults")
     _check("tool_schema.json", json.dumps(_schema(), indent=2, ensure_ascii=False) + "\n")
 
 

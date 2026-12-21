@@ -182,6 +182,7 @@ _SAVE_CONTRACTS = load_section("save_contracts")
 _CATEGORY_CONTRACTS = load_section("category_contracts")
 _ROW_CONTRACTS = load_section("row_contracts")
 _MEMORY_ID_CONTRACTS = load_section("memory_id_contracts")
+_NUMBER_CONTRACTS = load_section("number_contracts")
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -285,6 +286,36 @@ def mismatched_rows(final_answer: str, tool_refs: dict, question: str = "") -> l
         _, bad = ungrounded_numbers(_ROW_ID.sub(" ", line), sources)
         if bad:
             out.append({"id": ids[0], "tags": owners, "numbers": bad})
+    return out
+
+
+# NUMBER_REPAIR: every figure in a table row must appear in some tool result, tool argument
+# or the question. Wrong figures the judge confirmed sit in table rows (RS given as 12.8 days
+# and R$66,000 where the regional result says 16.7 and R$60,040.95; units 106, 99, 88 where
+# the stock result lists 143, 131, 111; a whole stock table made up without the tool); prose
+# figures are left alone, since there the flags are mostly scales, thresholds and advice
+# ("1.0-5.0", "below 3.5", "the next 30 days"). Same value matcher as numeric grounding.
+# An ID written as a UUID (8-4-4-4-12, any dash) and a figure the answer itself marks as
+# approximate ("≈ 31 %", "~ 30") are not checked: the first is an ID, the second a worked-out value.
+_UUID_ID = re.compile(r"\b[0-9a-f]{8}(?:[-\u2010\u2011][0-9a-f]{4}){3}[-\u2010\u2011][0-9a-f]{12}\b")
+_APPROX = re.compile(r"[≈~]\s?-?\d[\d.,\u202f]*")
+
+
+def ungrounded_rows(final_answer: str, tool_refs: dict, question: str = "") -> list[dict]:
+    """Table rows with a number found in no tool result, tool argument or the question.
+    [{"row": the row's first cell, IDs shortened, "numbers": [...]}], one per row."""
+    sources = [question or ""]
+    for r in (tool_refs or {}).values():
+        sources += [str(r.get("content", "")), json.dumps(r.get("args") or {}, default=str)]
+    out = []
+    for line in (final_answer or "").splitlines():
+        if not line.lstrip().startswith("|") or _TABLE_RULE.match(line):
+            continue
+        _, bad = ungrounded_numbers(_APPROX.sub(" ", _UUID_ID.sub(" ", line)), sources)
+        if bad:
+            cells = [c.strip() for c in line.strip().strip("|").split("|") if c.strip()]
+            label = _ROW_ID.sub(lambda m: m.group(0)[:8] + "…", cells[0] if cells else "")
+            out.append({"row": label[:40], "numbers": bad})
     return out
 
 
@@ -452,6 +483,12 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                                    f"{', '.join(r['numbers'][:4])})" for r in rows[:3])
                 for rc in _ROW_CONTRACTS:
                     result.contract_violations.append({"name": rc["name"], "repair": rc["repair"].render(rows=listed)})
+            unfound = ungrounded_rows(final_answer, tool_refs, question)   # logged even with the switch off
+            span.set_attribute("evaluator.ungrounded_rows", len(unfound))
+            if unfound and enabled("NUMBER_REPAIR"):
+                listed = "; ".join(f"{u['row']} ({', '.join(u['numbers'][:4])})" for u in unfound[:4])
+                for nc in _NUMBER_CONTRACTS:
+                    result.contract_violations.append({"name": nc["name"], "repair": nc["repair"].render(rows=listed)})
             advised = unsupported_id_advice(final_answer, tool_refs, question)   # logged even with the switch off
             span.set_attribute("evaluator.unsupported_id_advice", len(advised))
             if advised and enabled("MEMORY_ID_REPAIR"):

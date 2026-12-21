@@ -21,7 +21,6 @@ from opscompanion.memory_store import (MemoryStore, TenantRequired, current_tena
 COLLECTION = "episodic_memory_isolation_test"
 A_FACT = "Our main category is beleza_saude."
 B_FACT = "Our main category is moveis_decoracao."
-SID = "4a3ca9315b744ce9f8e9374361493884"
 TENANT_A, TENANT_B = str(uuid.uuid4()), str(uuid.uuid4())
 
 
@@ -89,15 +88,6 @@ def test_dedup_is_per_tenant(two_tenants):
         assert _everything(two_tenants) == [A_FACT]
 
 
-def test_hybrid_exact_id_scroll_is_scoped(two_tenants, monkeypatch):
-    monkeypatch.setenv("HYBRID_MEMORY", "1")
-    with tenant_scope(TENANT_A):
-        two_tenants.add_memory(f"Seller {SID} was deprioritized.", session_id="a", source="test")
-    with tenant_scope(TENANT_B):
-        hits = two_tenants.retrieve_relevant(f"seller {SID}", k=3, min_score=0.99)
-    assert hits == []
-
-
 def test_reset_clears_only_own_tenant(two_tenants):
     with tenant_scope(TENANT_A):
         two_tenants.reset_collection()
@@ -117,6 +107,8 @@ def test_points_carry_their_tenant(two_tenants):
     lambda s: s.retrieve_relevant("anything"),
     lambda s: s.add_memory("x", session_id="s", source="t"),
     lambda s: s.add_memory_if_new("x", session_id="s", source="t"),
+    lambda s: s.save_fact("x", session_id="s", source="t"),
+    lambda s: s.save_fact("Team responsible for SP region", session_id="s", source="t"),
     lambda s: s.recent(),
     lambda s: s.created_at_for(["x"]),
     lambda s: s.reset_collection(),

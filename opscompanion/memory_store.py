@@ -17,7 +17,6 @@ from opscompanion.settings import enabled
 _embedder = SentenceTransformer("all-MiniLM-L6-v2")
 DEDUP_THRESHOLD = 0.85
 VECTOR_SIZE = 384
-HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
 
 # ---------- tenant scope ----------
 # Every memory belongs to one tenant (an account's random UUID). The tenant for
@@ -64,6 +63,15 @@ def current_tenant() -> str:
 
 def _only(tenant_id: str, *extra) -> Filter:
     return Filter(must=[FieldCondition(key="tenant_id", match=MatchValue(value=tenant_id)), *extra])
+
+
+def _visible(tenant_id: str, *extra) -> Filter:
+    """_only, without facts a newer one replaced (KEYED_MEMORY). Replaced facts stay
+    stored, so erasing personal data still finds them; only searches skip them."""
+    f = _only(tenant_id, *extra)
+    if enabled("KEYED_MEMORY"):
+        f.must_not = [FieldCondition(key="superseded", match=MatchValue(value=True))]
+    return f
 
 
 def client_from_env(host: str, port: int) -> QdrantClient:
@@ -125,13 +133,15 @@ class MemoryStore:
                     raise
                 time.sleep(2 * (attempt + 1))
 
-    def add_memory(self, text: str, session_id: str, source: str, tags: list[str] | None = None):
+    def add_memory(self, text: str, session_id: str, source: str, tags: list[str] | None = None,
+                   extra: dict | None = None) -> str:
         tenant = current_tenant()
         vector = _embedder.encode(text).tolist()
+        point_id = str(uuid.uuid4())
         self.client.upsert(
             collection_name=self.collection,
             points=[PointStruct(
-                id=str(uuid.uuid4()),
+                id=point_id,
                 vector=vector,
                 payload={
                     "tenant_id": tenant,
@@ -140,9 +150,41 @@ class MemoryStore:
                     "source": source,
                     "tags": tags or [],
                     "created_at": datetime.now(timezone.utc).isoformat(),
+                    **(extra or {}),
                 },
             )],
         )
+        return point_id
+
+    def save_fact(self, text: str, session_id: str, source: str) -> tuple[bool, list[str]]:
+        """KEYED_MEMORY: save a fact the user stated. If it states a setting
+        (memory_keys.fact_keys, e.g. "main category" = moveis_decoracao), every current
+        fact that states only settings this one also states is marked replaced, and the
+        new one is saved even if it reads almost the same (a change back to an earlier
+        value scored 0.91 against the fact it reverses, above the duplicate cut-off).
+        Facts without a key go through add_memory_if_new as before.
+        Returns (saved, texts it replaced)."""
+        from opscompanion.memory_keys import fact_keys, replaces
+        keys = fact_keys(text)
+        if not keys:
+            return self.add_memory_if_new(text, session_id=session_id, source=source), []
+        tenant = current_tenant()
+        old, offset = [], None
+        while True:   # keys are worked out from the text, so facts saved before the switch count too
+            points, offset = self.client.scroll(
+                collection_name=self.collection, scroll_filter=_visible(tenant),
+                limit=500, offset=offset, with_payload=True)
+            old += [p for p in points if replaces(keys, fact_keys(p.payload.get("text", "")))]
+            if offset is None:
+                break
+        new_id = self.add_memory(text, session_id=session_id, source=source, extra={"fact_keys": keys})
+        if old:
+            self.client.set_payload(
+                collection_name=self.collection,
+                payload={"superseded": True, "superseded_by": new_id,
+                         "superseded_at": datetime.now(timezone.utc).isoformat()},
+                points=[p.id for p in old], wait=True)
+        return True, [p.payload.get("text", "") for p in old]
 
     def add_memory_if_new(self, text: str, session_id: str, source: str, tags: list[str] | None = None,
                            dedup_threshold: float = 0.85) -> bool:
@@ -155,34 +197,21 @@ class MemoryStore:
         matching. Conflating the two would either block legitimately
         distinct memories or let obvious duplicates through.
         """
-        existing = self.retrieve_relevant(text, k=1, min_score=dedup_threshold, exact_ids=False)
+        existing = self.retrieve_relevant(text, k=1, min_score=dedup_threshold)
         if existing:
             return False
         self.add_memory(text, session_id=session_id, source=source, tags=tags)
         return True
 
-    def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD,
-                          exact_ids: bool = True) -> list[str]:
+    def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD) -> list[str]:
         tenant = current_tenant()
         if not query.strip():
             return []
         vector = _embedder.encode(query).tolist()
         hits = self.client.query_points(
-            collection_name=self.collection, query=vector, limit=k, query_filter=_only(tenant)
+            collection_name=self.collection, query=vector, limit=k, query_filter=_visible(tenant)
         ).points
-        texts = [h.payload["text"] for h in hits if h.score >= min_score]
-        # Hybrid (HYBRID_MEMORY=1): memories containing an exact ID from the
-        # query go first, since embeddings are poor at matching 32-char IDs.
-        if exact_ids and enabled("HYBRID_MEMORY"):
-            ids = set(HEX32.findall(query.lower()))
-            if ids:
-                points, _ = self.client.scroll(
-                    collection_name=self.collection, scroll_filter=_only(tenant),
-                    limit=200, with_payload=True)
-                exact = [p.payload["text"] for p in points
-                         if any(i in p.payload.get("text", "").lower() for i in ids)]
-                texts = (exact + [t for t in texts if t not in exact])[:k]
-        return texts
+        return [h.payload["text"] for h in hits if h.score >= min_score]
 
     def created_at_for(self, texts: list[str]) -> dict[str, str]:
         """When each of these memory texts was saved (latest copy wins), as ISO timestamps."""
@@ -204,7 +233,7 @@ class MemoryStore:
         """This tenant's most recently saved memories, newest first."""
         tenant = current_tenant()
         points, _ = self.client.scroll(
-            collection_name=self.collection, scroll_filter=_only(tenant),
+            collection_name=self.collection, scroll_filter=_visible(tenant),
             limit=200, with_payload=True
         )
         points = sorted(points, key=lambda p: p.payload.get("created_at", ""), reverse=True)
@@ -224,19 +253,9 @@ class MemoryStore:
                 return out
 
 
-def format_recency(hits: list[str], dates: dict[str, str], tiebreak: bool = False) -> str:
-    """Render hits (already newest first) as '- [YYYY-MM-DD HH:MM:SS UTC] text' lines.
-    With tiebreak, hits whose times fall in the same second also show milliseconds,
-    so two facts saved in quick succession can be told apart."""
-    secs = [dates.get(h, "")[:19].replace("T", " ") for h in hits]
-    lines = []
-    for h, sec in zip(hits, secs):
-        stamp = sec
-        if tiebreak and sec and secs.count(sec) > 1:
-            frac = dates.get(h, "")[19:]
-            stamp = f"{sec}.{frac[1:4] if frac.startswith('.') else '000'}"
-        lines.append(f"- [{stamp} UTC] {h}")
-    return "\n".join(lines)
+def format_recency(hits: list[str], dates: dict[str, str]) -> str:
+    """Render hits (already newest first) as '- [YYYY-MM-DD HH:MM:SS UTC] text' lines."""
+    return "\n".join(f"- [{dates.get(h, '')[:19].replace('T', ' ')} UTC] {h}" for h in hits)
 
 
 # REFERENCE_QUERY: "my team's region", "our main category". Embedding the whole question

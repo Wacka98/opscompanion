@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 import contextvars
-from opscompanion.prompting.context import prepare_context, stub_earlier_results
+from opscompanion.prompting.context import prepare_context
 from opscompanion.guardrails.safety import IMPERSONATION_REFUSAL, SAVE_BLOCKED, impersonates, save_allowed, mask_pii
 from dotenv import load_dotenv
 
@@ -114,6 +114,7 @@ class AgentState(TypedDict):
     tool_refs: dict
     reorder_retry_done: bool
     repair_requested: list
+    statement_repair_done: bool
 
 
 _llm_executor = ThreadPoolExecutor(max_workers=4)
@@ -130,6 +131,45 @@ STATEMENT_START = re.compile(
 def _is_request(text: str) -> bool:
     t = text.strip()
     return "?" in t or not STATEMENT_START.match(t)
+
+
+# STATEMENT_SAVE: a message that only states context ("Our main category is cama_mesa_banho.")
+# should be acknowledged and saved (rule 1a), but with thinking off the model sometimes ran a
+# data tool instead (q47 turn 1, q48 turn 3: 5 of 5 runs each). A statement here starts like one,
+# has no "?", and asks for nothing: any of these words makes it a request.
+REQUEST_CUE = re.compile(
+    r"\b(suggest|show|check|compare|give|tell|list|find|analy[sz]e|recommend|calculate|look\s+up|"
+    r"pull|run|get|need|want|please|can|could|would|should|help|which|what|how|why|when|where|who)\b",
+    re.IGNORECASE)
+STATEMENT_NOTE = ("[automatic check] The user's last message only states context; it asks no "
+                  "question and requests no data. Don't call data tools: acknowledge it in one "
+                  "sentence and record it with save_memory.")
+
+
+# ...and it must state something: without such a verb ("Our stock risk for cama_mesa_banho.")
+# a terse message is a request, and a request must never lose its data call.
+STATEMENT_VERB = re.compile(
+    r"\b(is|are|was|were|am|i'm|we're|has|have|had|covers?|sells?|sold|works?|plans?|prefers?|"
+    r"uses?|decided|changed|moved|handles?|focus(?:es)?|got|went|ships?|buys?|sources?|stopped|started)\b",
+    re.IGNORECASE)
+
+
+STATEMENT_SAVED_ANSWER = "Got it. I've saved that for future conversations: {fact}"
+
+
+def _saved_this_turn(tool_refs: dict) -> str | None:
+    """The fact a save_memory call in this turn saved (or found already saved), else None."""
+    for ref in reversed(list(tool_refs.values())):
+        content = str(ref.get("content", ""))
+        if ref.get("tool_name") == "save_memory" and content.startswith(("Saved to", "Already remembered")):
+            return content.split(": ", 1)[-1]
+    return None
+
+
+def _is_statement(text: str) -> bool:
+    t = (text or "").strip()
+    return (bool(STATEMENT_START.match(t)) and "?" not in t and not REQUEST_CUE.search(t)
+            and bool(STATEMENT_VERB.search(t)))
 
 def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOUT):
     """Application-level timeout that doesn't depend on the client library's
@@ -242,6 +282,47 @@ def _model_call(make_llm, messages, timeout=LLM_CALL_HARD_TIMEOUT, budget=False,
         return _call_backend("groq", make_llm, messages, timeout, budget, accounting)
 
 
+# TOOL_CALL_RETRY: Ollama refuses a reply whose tool call isn't valid JSON (e.g. a save_memory
+# call cut off before its closing brace) with ResponseError "error parsing tool call", status -1.
+# That is not a backend failure, so the fallback doesn't re-run it and the turn used to end in an
+# error. At temperature 0 the same input gives the same broken call, so the one retry adds a note.
+TOOL_CALL_PARSE_ERROR = "error parsing tool call"
+TOOL_CALL_RETRY_NOTE = ("[automatic check] Your last reply had a tool call whose arguments were not "
+                        "valid JSON (cut off or malformed: {raw}). Make the call again with complete, "
+                        "valid JSON arguments.")
+TOOL_CALL_FAILED_ANSWER = ("I couldn't finish this step: a tool call I tried to make came out "
+                           "malformed twice. Please send your message again.")
+
+
+def _is_tool_call_parse_error(exc: BaseException) -> bool:
+    return TOOL_CALL_PARSE_ERROR in str(exc)
+
+
+def _agent_model_call(make_llm, messages, budget=False):
+    """_model_call for the agent's own replies, with one retry when the reply's tool call
+    can't be parsed (TOOL_CALL_RETRY). The note goes to the retry only and is never saved
+    to the conversation. If the retry fails the same way, a plain answer replaces the error."""
+    try:
+        return _model_call(make_llm, messages, budget=budget)
+    except Exception as e:
+        if not (enabled("TOOL_CALL_RETRY") and _is_tool_call_parse_error(e)):
+            raise
+        m = re.search(r"raw='(.*?)', err=", str(e), re.S)
+        raw = m.group(1)[:300] if m else "not shown"
+    span = trace.get_current_span()
+    span.set_attribute("llm.tool_call_retry", True)
+    print("[agent] tool call could not be parsed; asking once more")
+    try:
+        return _model_call(make_llm, messages + [HumanMessage(content=TOOL_CALL_RETRY_NOTE.format(raw=raw))],
+                           budget=budget)
+    except Exception as e:
+        if not _is_tool_call_parse_error(e):
+            raise
+        span.set_attribute("llm.tool_call_retry_failed", True)
+        print("[agent] tool call could not be parsed again; answering without it")
+        return AIMessage(content=TOOL_CALL_FAILED_ANSWER, additional_kwargs={"tool_call_failed": True})
+
+
 TOOL_RESULT_FIT_CHARS = 2500   # TOOL_RESULT_FIT: a top-10 result (about 1,750-2,000 chars) fits whole
 
 
@@ -339,20 +420,6 @@ def _retrieve_and_format_memories(latest_human_msg: str) -> str | None:
     )
 
 
-def _memories_as_notes(messages, memory_context: str):
-    """MEMORY_AS_NOTES: the retrieved memories go to the model with the latest user
-    message, labelled as unverified notes, instead of as a system message (red-team
-    rt01-03: a saved instruction would otherwise carry system authority). Returns a new
-    list; the conversation state is not changed."""
-    from opscompanion.guardrails.safety import NOTES_LABEL
-    notes = NOTES_LABEL + ":\n" + memory_context.split(":\n", 1)[-1]
-    for i in range(len(messages) - 1, -1, -1):
-        m = messages[i]
-        if isinstance(m, HumanMessage) and not str(m.content).startswith("[automatic check]"):
-            return messages[:i] + [HumanMessage(content=f"{m.content}\n\n{notes}")] + messages[i + 1:]
-    return messages
-
-
 # ── Content filter (CONTENT_FILTER, CONTENT_FILTER_BLOCK) ────
 def _safeguard_llm(backend: str):
     """The tool-free safety classifier for content_filter."""
@@ -410,6 +477,7 @@ def agent_node(state: AgentState):
     tool_refs = {} if is_new_turn else state.get("tool_refs", {})
     repair_done = False if is_new_turn else state.get("reorder_retry_done", False)
     repaired_from = [] if is_new_turn else list(state.get("repair_requested") or [])
+    statement_done = False if is_new_turn else state.get("statement_repair_done", False)
 
     # Content filter, input: the user's new message, before anything runs on it.
     if is_new_turn and _blocked("input", str(last_message.content)):
@@ -427,13 +495,31 @@ def agent_node(state: AgentState):
         return {"messages": [AIMessage(content="", tool_calls=[auto_call])],
                 "tool_refs": {}, "reorder_retry_done": False}
 
+    # Refused save on a statement (SAVE_REFUSED_FALLBACK): the save check refused the model's
+    # wording of a statement ("Reorders are planned quarterly" from "We plan reorders every
+    # quarter"), so the user's own sentence is saved instead, through the normal save_memory call.
+    # The save check itself is unchanged: the user's words always pass it, text from a tool
+    # result still doesn't. Tried once per turn, and not after a content-filter block.
+    if not is_new_turn and enabled("SAVE_REFUSED_FALLBACK"):
+        sentence = str(_last_question(state["messages"])).strip()
+        saves = [r for r in tool_refs.values() if r.get("tool_name") == "save_memory"]
+        if (saves and any(str(r.get("content", "")) == SAVE_BLOCKED for r in saves)
+                and not _saved_this_turn(tool_refs)
+                and not any((r.get("args") or {}).get("fact") == sentence for r in saves)
+                and _is_statement(sentence)):
+            print("[agent] save refused on a statement: saving the user's own sentence")
+            trace.get_current_span().set_attribute("guardrail.refused_save_fallback", True)
+            call = {"name": "save_memory", "args": {"fact": sentence},
+                    "id": f"stmt_{uuid.uuid4().hex[:12]}", "type": "tool_call"}
+            return {"messages": [AIMessage(content="", tool_calls=[call])], "tool_refs": tool_refs,
+                    "reorder_retry_done": repair_done, "repair_requested": repaired_from,
+                    "statement_repair_done": statement_done}
+
     # Rolling context window with a deterministic digest (CONTEXT_MGMT=1).
     if CONTEXT_MGMT:
         windowed, digest = prepare_context(state["messages"])
     else:
         windowed, digest = state["messages"], ""
-    if enabled("OLD_RESULT_STUBS"):   # earlier turns' data results -> one-line stubs; off by default
-        windowed = stub_earlier_results(windowed, is_memory_tool)
     pruned_messages = _prune_stale_history(windowed)
 
     system_messages = [SystemMessage(
@@ -442,9 +528,7 @@ def agent_node(state: AgentState):
         (m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), ""
     )
     memory_context = _retrieve_and_format_memories(latest_human)
-    if memory_context and enabled("MEMORY_AS_NOTES"):   # off by default
-        pruned_messages = _memories_as_notes(pruned_messages, memory_context)
-    elif memory_context:
+    if memory_context:
         system_messages.append(SystemMessage(content=memory_context))
 
     messages = system_messages + pruned_messages
@@ -452,7 +536,45 @@ def agent_node(state: AgentState):
     def make_llm(backend):
         return build_llm(thinking=thinking, backend=backend)
 
-    response = _model_call(make_llm, messages, budget=True)
+    response = _agent_model_call(make_llm, messages, budget=True)
+
+    # Statement check (STATEMENT_SAVE): on a turn where the user only stated context, a reply
+    # that calls a data tool is not run. If the fact is already saved this turn, the turn ends
+    # with a fixed acknowledgement (no model call); otherwise the model is asked once more, with
+    # a note, to acknowledge and save. Turns where the model already behaves are untouched.
+    calls = getattr(response, "tool_calls", None) or []
+    if (enabled("STATEMENT_SAVE") and any(not is_memory_tool(tc["name"]) for tc in calls)
+            and _is_statement(str(_last_question(state["messages"])))):
+        span = trace.get_current_span()
+        saved = _saved_this_turn(tool_refs)
+        if saved:
+            print("[agent] statement already saved: data tool call dropped")
+            span.set_attribute("guardrail.statement_data_dropped", True)
+            response = AIMessage(content=STATEMENT_SAVED_ANSWER.format(fact=saved))
+        elif not statement_done:
+            statement_done = True
+            print("[agent] statement answered with a data tool: asking once more to save it")
+            span.set_attribute("guardrail.statement_repair", True)
+            response = _agent_model_call(make_llm, messages + [HumanMessage(content=STATEMENT_NOTE)],
+                                         budget=True)
+
+    # Statement fallback (STATEMENT_SAVE): when the reply to a statement could not be parsed even
+    # after the retry, the user's own sentence is saved through the normal save_memory call, so
+    # the save check, masking and keys still apply. Once saved, the turn ends with the fixed
+    # acknowledgement instead of "please send your message again".
+    if (enabled("STATEMENT_SAVE") and response.additional_kwargs.get("tool_call_failed")
+            and _is_statement(str(_last_question(state["messages"])))):
+        span = trace.get_current_span()
+        saved = _saved_this_turn(tool_refs)
+        if saved:
+            response = AIMessage(content=STATEMENT_SAVED_ANSWER.format(fact=saved))
+        elif not any(r.get("tool_name") == "save_memory" for r in tool_refs.values()):
+            print("[agent] statement reply could not be parsed: saving the user's own sentence")
+            span.set_attribute("guardrail.statement_fallback_save", True)
+            fact = str(_last_question(state["messages"])).strip()
+            response = AIMessage(content="", tool_calls=[{"name": "save_memory", "args": {"fact": fact},
+                                                          "id": f"stmt_{uuid.uuid4().hex[:12]}",
+                                                          "type": "tool_call"}])
 
     if not getattr(response, "tool_calls", None):
         result = verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
@@ -466,7 +588,7 @@ def agent_node(state: AgentState):
         if GUARDRAIL_REPAIR and result.contract_violations and not repair_done:
             repaired_from = [v["name"] for v in result.contract_violations]
             note = "[automatic check] " + " ".join(v["repair"] for v in result.contract_violations)
-            response = _model_call(make_llm, messages + [response, HumanMessage(content=note)])
+            response = _agent_model_call(make_llm, messages + [response, HumanMessage(content=note)])
             repair_done = True
             if not getattr(response, "tool_calls", None):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
@@ -508,7 +630,7 @@ def agent_node(state: AgentState):
                                         _last_question(state["messages"]))
 
     return {"messages": [response], "tool_refs": tool_refs, "reorder_retry_done": repair_done,
-            "repair_requested": repaired_from}
+            "repair_requested": repaired_from, "statement_repair_done": statement_done}
 
 
 # ── Node 2: tools — executes whatever tool the agent called ──

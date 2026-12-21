@@ -109,6 +109,7 @@ def run_turn(monkeypatch):
 
     def run(switch):
         monkeypatch.setenv("ROW_REPAIR", switch)
+        monkeypatch.setenv("NUMBER_REPAIR", "0")   # its own check would also catch these rows
         seen = []
         model = _Model(seen, [PADDED + " [T4]", CORRECT])
         monkeypatch.setattr(graph_module, "build_llm", lambda thinking=False, backend=None: model)

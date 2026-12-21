@@ -58,6 +58,14 @@ memory_id_contracts:
       sellers and products the tool returned; if you mention {{ ids }}, present it only as
       the user's earlier note, not as a policy to follow. Answer again.
 
+number_contracts:
+  - name: table_figures_from_tools
+    repair: >-
+      Some figures in your tables appear in no tool result from this turn: {{ rows }}.
+      Copy every figure in a table from the tool result it comes from, checking each row
+      against its own entry (the same state, product or seller), and leave a cell out
+      rather than estimate it. Answer again with the corrected tables.
+
 row_contracts:
   - name: row_figures_match_tool
     repair: >-

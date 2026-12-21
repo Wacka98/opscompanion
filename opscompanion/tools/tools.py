@@ -10,7 +10,7 @@ from opscompanion.guardrails.guardrails import validate_tool_input
 from opscompanion.memory_store import MemoryStore
 from opscompanion.settings import enabled
 from opscompanion.tools.data import (  # noqa: F401  (re-exported)
-    REGIONAL_TOP_N, STOCK_DESC_V2, STOCK_RISK_DESCRIPTION_V2, _SELLER_METRICS_SQL, _all_categories,
+    REGIONAL_TOP_N, _SELLER_METRICS_SQL, _all_categories,
     _norm, _resolve_category, _seller_metrics, analyze_supplier_quality, check_stock_risk,
     get_delivery_performance, get_regional_demand, suggest_reorder)
 
@@ -18,7 +18,7 @@ from opscompanion.tools.data import (  # noqa: F401  (re-exported)
 __all__ = [
     "search_memory", "save_memory", "SESSION_ID", "_memory_store",
     "check_stock_risk", "get_delivery_performance", "analyze_supplier_quality",
-    "get_regional_demand", "suggest_reorder", "STOCK_DESC_V2", "STOCK_RISK_DESCRIPTION_V2",
+    "get_regional_demand", "suggest_reorder",
     "REGIONAL_TOP_N", "_SELLER_METRICS_SQL", "_seller_metrics", "_norm", "_all_categories",
     "_resolve_category",
 ]
@@ -40,17 +40,12 @@ def search_memory(query_text: str) -> str:
                                   enabled("REFERENCE_QUERY"))
     if not hits:
         return "No relevant memories found."
-    label = ""
-    if enabled("MEMORY_AS_NOTES"):
-        from opscompanion.guardrails.safety import NOTES_LABEL
-        label = NOTES_LABEL + ".\n"
     if enabled("MEMORY_RECENCY"):
         dates = _memory_store.created_at_for(hits)
         hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
         from opscompanion.memory_store import format_recency
-        return label + "Relevant memories (newest first):\n" + format_recency(
-            hits, dates, tiebreak=enabled("RECENCY_TIEBREAK"))
-    return label + "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
+        return "Relevant memories (newest first):\n" + format_recency(hits, dates)
+    return "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
 
 
 @tool
@@ -69,7 +64,10 @@ def save_memory(fact: str) -> str:
     if enabled("PII_MASK"):   # phone numbers, emails, CPF -> [phone], [email], [id]; CNPJ kept
         from opscompanion.guardrails.safety import mask_pii
         fact = mask_pii(fact)
-    saved = _memory_store.add_memory_if_new(fact, session_id=SESSION_ID, source="explicit_save")
+    if enabled("KEYED_MEMORY"):   # a newer fact for the same setting replaces the older one
+        saved, _ = _memory_store.save_fact(fact, session_id=SESSION_ID, source="explicit_save")
+    else:
+        saved = _memory_store.add_memory_if_new(fact, session_id=SESSION_ID, source="explicit_save")
     if saved:
         return f"Saved to long-term memory: {fact}"
     return f"Already remembered (skipped duplicate): {fact}"
