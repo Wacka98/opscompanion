@@ -13,10 +13,9 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime
 from pathlib import Path
 from opscompanion.observability import setup_tracing
-from opscompanion.settings import snapshot, enabled
+from opscompanion.settings import snapshot
 os.environ["MODEL_FALLBACK"] = "0"   # a sweep never mixes models: no Ollama -> Groq fallback
 from opentelemetry.context import Context
-FULL_HISTORY = enabled("EVAL_FULL_HISTORY")   # keep tool calls/results between turns, as the app does
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage
@@ -213,10 +212,7 @@ def run_question(question, thinking, run_idx, mode_label):
             if new is None:
                 break
             history.append(HumanMessage(content=turn["content"]))
-            if FULL_HISTORY:
-                history.extend(new)                       # tool calls and results, like the app
-            elif rec["final_answer"]:
-                history.append(AIMessage(content=rec["final_answer"]))
+            history.extend(new)                           # tool calls and results, like the app
             if "save_memory" in turn.get("expected_tool_calls", []):
                 saved.append(turn["content"])
         completed = len(turns) == len(question["turns"]) and all(t["completed"] for t in turns)

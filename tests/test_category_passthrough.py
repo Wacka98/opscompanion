@@ -30,7 +30,6 @@ def names(r):
 
 
 def test_fires_when_agent_declines_without_calling_the_tool(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     r = verify_response(DECLINE, MEM, question=Q10)
     assert "category_passthrough" in names(r)
     v = next(v for v in r.contract_violations if v["name"] == "category_passthrough")
@@ -38,35 +37,26 @@ def test_fires_when_agent_declines_without_calling_the_tool(monkeypatch):
 
 
 def test_fires_when_tool_got_an_empty_category(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     r = verify_response("Here are all categories [T2].", stock(""), question=Q10)
     assert "category_passthrough" in names(r)
 
 
 @pytest.mark.parametrize("category", ["4471", 4471])
 def test_accepts_when_the_category_reached_the_tool(monkeypatch, category):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     r = verify_response("No data found for category 4471 [T2].", stock(category), question=Q10)
     assert "category_passthrough" not in names(r)
 
 
 def test_ignores_remember_requests(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     r = verify_response("Got it.", {}, question="Remember category cama_mesa_banho had unusual demand in December.")
     assert "category_passthrough" not in names(r)
 
 
 def test_ignores_turns_that_saved(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     saved = {"M1": {"tool_name": "save_memory", "args": {"fact": "x"}, "content": "saved"}}
     r = verify_response("Got it.", saved, question="For context: we focus on category moveis_decoracao this quarter.")
     assert "category_passthrough" not in names(r)
 
-
-def test_category_passthrough_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "0")
-    r = verify_response(DECLINE, MEM, question=Q10)
-    assert "category_passthrough" not in names(r)
 
 
 # CATEGORY_NAME_CHECK: a verb after "category" is not a category name.
@@ -89,7 +79,6 @@ REVENUE_Q = VERB_QS[0]
 
 @pytest.fixture
 def name_check(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     monkeypatch.setenv("CATEGORY_NAME_CHECK", "1")
     monkeypatch.setattr(g, "_data_categories", lambda: KNOWN)
 
@@ -146,7 +135,6 @@ def test_no_repair_for_a_verb(name_check):
 
 
 def test_repair_for_a_verb_without_the_check(monkeypatch):
-    monkeypatch.setenv("CATEGORY_PASSTHROUGH", "1")
     monkeypatch.setenv("CATEGORY_NAME_CHECK", "0")
     r = verify_response("Category beleza_saude brought in the most revenue [T2].", stock(""), question=REVENUE_Q)
     v = next(v for v in r.contract_violations if v["name"] == "category_passthrough")

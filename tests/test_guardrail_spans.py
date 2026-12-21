@@ -14,7 +14,6 @@ SAVED = {"M1": {"tool_name": "save_memory", "args": {"fact": "x"}, "content": "s
 
 @pytest.fixture
 def spans(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))

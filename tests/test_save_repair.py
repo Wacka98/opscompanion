@@ -66,7 +66,6 @@ def test_wide_pattern_ignores_offers_negations_and_data(text):
 
 
 def test_save_repair_flags_unbacked_claim(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     r = verify_response(Q28, {})
     assert r.false_save_claims
     names = [v["name"] for v in r.contract_violations]
@@ -75,24 +74,16 @@ def test_save_repair_flags_unbacked_claim(monkeypatch):
 
 
 def test_save_repair_accepts_claim_with_save_memory(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     r = verify_response(Q28, SAVED)
     assert not r.false_save_claims
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
 
 
 def test_save_repair_repairs_old_pattern_claims(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     r = verify_response("I have saved that for next time.", {})
     assert r.false_save_claims
     assert [v["name"] for v in r.contract_violations] == ["save_claim_needs_tool"]
 
-
-def test_save_repair_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "0")
-    r = verify_response(Q28, {})
-    assert not r.false_save_claims
-    assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
 
 
 REMEMBER_REQUESTS = [
@@ -132,25 +123,16 @@ ASK = "Remember we deprioritized seller 4a3ca9315b744ce9f8e9374361493884."
 
 
 def test_save_repair_flags_unsaved_remember_request(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     r = verify_response(ACK, {}, question=ASK)
     assert not r.false_save_claims
     assert [v["name"] for v in r.contract_violations] == ["save_claim_needs_tool"]
 
 
 def test_save_repair_accepts_saved_remember_request(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     r = verify_response(ACK, SAVED, question=ASK)
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
 
 
 def test_save_repair_ignores_plain_question(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "1")
     r = verify_response("Seller X has a 11% late rate.", {}, question="What's seller X's late rate?")
-    assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)
-
-
-def test_save_repair_remember_request_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("SAVE_REPAIR", "0")
-    r = verify_response(ACK, {}, question=ASK)
     assert not any(v["name"] == "save_claim_needs_tool" for v in r.contract_violations)

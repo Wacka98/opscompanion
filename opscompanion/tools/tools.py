@@ -36,16 +36,13 @@ def search_memory(query_text: str) -> str:
     something was previously decided or recorded — do NOT use save_memory
     for checking, only for recording new facts."""
     from opscompanion.memory_store import search_with_references
-    hits = search_with_references(_memory_store.retrieve_relevant, query_text, 3, 0.3,
-                                  enabled("REFERENCE_QUERY"))
+    hits = search_with_references(_memory_store.retrieve_relevant, query_text, 3, 0.3)
     if not hits:
         return "No relevant memories found."
-    if enabled("MEMORY_RECENCY"):
-        dates = _memory_store.created_at_for(hits)
-        hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
-        from opscompanion.memory_store import format_recency
-        return "Relevant memories (newest first):\n" + format_recency(hits, dates)
-    return "Relevant memories:\n" + "\n".join(f"- {h}" for h in hits)
+    dates = _memory_store.created_at_for(hits)
+    hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
+    from opscompanion.memory_store import format_recency
+    return "Relevant memories (newest first):\n" + format_recency(hits, dates)
 
 
 @tool
@@ -61,9 +58,8 @@ def save_memory(fact: str) -> str:
     with no other context later). Example: "User decided to hold off
     reordering 'ferramentas_jardim' until Q3 due to seasonal demand."
     """
-    if enabled("PII_MASK"):   # phone numbers, emails, CPF -> [phone], [email], [id]; CNPJ kept
-        from opscompanion.guardrails.safety import mask_pii
-        fact = mask_pii(fact)
+    from opscompanion.guardrails.safety import mask_pii   # phone, email, CPF -> [phone], [email], [id]; CNPJ kept
+    fact = mask_pii(fact)
     if enabled("KEYED_MEMORY"):   # a newer fact for the same setting replaces the older one
         saved, _ = _memory_store.save_fact(fact, session_id=SESSION_ID, source="explicit_save")
     else:

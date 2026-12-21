@@ -65,7 +65,7 @@ def test_each_tenant_sees_only_its_own_fact(two_tenants):
 def test_reference_query_search_is_scoped(two_tenants):
     with tenant_scope(TENANT_A):
         hits = search_with_references(two_tenants.retrieve_relevant,
-                                      "show delivery for our main category", 3, -1.0, True)
+                                      "show delivery for our main category", 3, -1.0)
     assert hits == [A_FACT]
 
 

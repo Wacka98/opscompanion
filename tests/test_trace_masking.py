@@ -44,8 +44,3 @@ def test_ids_figures_and_span_identity_kept():
     assert s.attributes["session.id"] == TENANT and s.attributes["user.id"] == TENANT
     assert s.name == "ChatOllama" and s.context.is_valid and s.end_time >= s.start_time
     assert s.resource.attributes["openinference.project.name"] == "opscompanion"
-
-
-def test_pii_mask_off_exports_raw(monkeypatch):
-    monkeypatch.setenv("PII_MASK", "0")
-    assert _export({"input.value": f"call {PHONE}"}).attributes["input.value"] == f"call {PHONE}"

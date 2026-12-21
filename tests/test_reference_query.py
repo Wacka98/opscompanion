@@ -2,7 +2,6 @@
 import pytest
 
 from opscompanion.memory_store import reference_phrases, search_with_references
-from opscompanion.settings import enabled
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -35,31 +34,21 @@ class FakeStore:
 Q = "Show delivery performance for sellers in my team's region."
 
 
-def test_off_searches_full_query_only():
-    store = FakeStore({Q: ["a"], "my team's region": ["b"]})
-    assert search_with_references(store.retrieve, Q, 3, 0.3, use_refs=False) == ["a"]
-    assert store.calls == [Q]
 
-
-def test_on_merges_phrase_hits_without_duplicates():
+def test_merges_phrase_hits_without_duplicates():
     store = FakeStore({Q: ["a"], "my team's region": ["b", "a"]})
-    assert search_with_references(store.retrieve, Q, 3, 0.3, use_refs=True) == ["a", "b"]
+    assert search_with_references(store.retrieve, Q, 3, 0.3) == ["a", "b"]
     assert store.calls == [Q, "my team's region"]
 
 
-def test_on_finds_fact_full_query_misses():
+def test_finds_fact_full_query_misses():
     store = FakeStore({"my team's region": ["User's team now covers the SP region instead of RJ."]})
-    assert search_with_references(store.retrieve, Q, 3, 0.3, use_refs=True) == [
+    assert search_with_references(store.retrieve, Q, 3, 0.3) == [
         "User's team now covers the SP region instead of RJ."]
 
 
-def test_on_without_phrase_is_unchanged():
+def test_without_phrase_is_unchanged():
     q = "What's the stock risk for category cama_mesa_banho?"
     store = FakeStore({q: ["a"]})
-    assert search_with_references(store.retrieve, q, 3, 0.3, use_refs=True) == ["a"]
+    assert search_with_references(store.retrieve, q, 3, 0.3) == ["a"]
     assert store.calls == [q]
-
-
-def test_reference_query_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("REFERENCE_QUERY", "0")
-    assert not enabled("REFERENCE_QUERY")

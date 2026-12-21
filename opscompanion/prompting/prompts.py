@@ -1,5 +1,4 @@
 import os
-from opscompanion.settings import enabled
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from opscompanion.guardrails.guardrail_rules import load_contracts
@@ -30,8 +29,6 @@ def build_system_prompt(
         tools=tools if tools is not None else TOOLS,
         max_categories=max_categories,
         contracts=load_contracts(),
-        context_ack=enabled("CONTEXT_ACK"),
-        memory_recency=enabled("MEMORY_RECENCY"),
     ).strip()
 
 

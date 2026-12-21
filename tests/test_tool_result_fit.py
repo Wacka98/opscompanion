@@ -1,8 +1,8 @@
-"""TOOL_RESULT_FIT: typical tool results fit whole; a cut result doesn't invite another call."""
+"""Tool results up to 2,500 characters (a top-10 result) fit whole; a cut result doesn't
+invite another call (TOOL_RESULT_FIT, built in since 21 Dec)."""
 import json
 
-from opscompanion.graph import MAX_TOOL_RESULT_CHARS, TOOL_RESULT_FIT_CHARS, _truncate_tool_content
-from opscompanion.settings import enabled
+from opscompanion.graph import TOOL_RESULT_FIT_CHARS, _truncate_tool_content
 
 
 def rows(n):
@@ -14,23 +14,12 @@ def rows(n):
 TOP10 = rows(10)
 
 
-def test_top10_is_between_the_two_caps():
-    assert MAX_TOOL_RESULT_CHARS < len(TOP10) <= TOOL_RESULT_FIT_CHARS
-
-
-def test_off_cuts_top10_and_invites_a_narrower_call(monkeypatch):
-    monkeypatch.setenv("TOOL_RESULT_FIT", "0")
-    out = _truncate_tool_content(TOP10)
-    assert out != TOP10 and "Ask a narrower question" in out
-
-
-def test_on_keeps_top10_whole(monkeypatch):
-    monkeypatch.setenv("TOOL_RESULT_FIT", "1")
+def test_top10_is_kept_whole():
+    assert len(TOP10) <= TOOL_RESULT_FIT_CHARS
     assert _truncate_tool_content(TOP10) == TOP10
 
 
-def test_on_cut_note_does_not_invite_another_call(monkeypatch):
-    monkeypatch.setenv("TOOL_RESULT_FIT", "1")
+def test_cut_note_does_not_invite_another_call():
     big = rows(20)
     out = _truncate_tool_content(big)
     assert len(big) > TOOL_RESULT_FIT_CHARS and out.startswith(big[:100])
@@ -39,11 +28,5 @@ def test_on_cut_note_does_not_invite_another_call(monkeypatch):
     assert json.loads(body)        # still a valid JSON list of whole rows
 
 
-def test_explicit_max_chars_still_honoured(monkeypatch):
-    monkeypatch.setenv("TOOL_RESULT_FIT", "1")
+def test_explicit_max_chars_still_honoured():
     assert _truncate_tool_content("x" * 50, max_chars=100) == "x" * 50
-
-
-def test_tool_result_fit_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("TOOL_RESULT_FIT", "0")
-    assert not enabled("TOOL_RESULT_FIT")

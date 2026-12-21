@@ -125,11 +125,9 @@ def test_tool_errors_reach_the_model_as_error_replies(fixture_db, monkeypatch):
 
 
 # ---------- results cut for the context budget still parse ----------
-@pytest.mark.parametrize("fit", ["1", "0"])
-def test_cut_result_still_parses_and_meets_the_contract(fixture_db, monkeypatch, fit):
-    monkeypatch.setenv("TOOL_RESULT_FIT", fit)
+def test_cut_result_still_parses_and_meets_the_contract(fixture_db):
     rows = _rows(T.analyze_supplier_quality, {"min_orders": 1, "top_n": 20})
-    long_text = json.dumps(rows * 6)            # well over both caps (1,500 and 2,500)
+    long_text = json.dumps(rows * 6)            # well over the 2,500-character cap
     cut = graph_module._truncate_tool_content(long_text)
     assert len(cut) < len(long_text) and "[... truncated" in cut
     assert check_output("analyze_supplier_quality", cut) == []

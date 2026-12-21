@@ -93,7 +93,6 @@ TOOLS = tools_in_bind_order(tool_impls)
 TOOLS_BY_NAME = {t.name: t for t in TOOLS}
 
 # ── Tool-result context budget constants (Bug #17) ───────────
-MAX_TOOL_RESULT_CHARS = 1500
 STALE_TOOL_RESULT_CHARS = 300
 RECENT_TOOL_MESSAGES_TO_PRESERVE = 2
 
@@ -121,7 +120,6 @@ _llm_executor = ThreadPoolExecutor(max_workers=4)
 LLM_CALL_HARD_TIMEOUT = int(os.environ.get("LLM_CALL_HARD_TIMEOUT", "180"))
 GUARDRAIL_REPAIR = enabled("GUARDRAIL_REPAIR")
 MEMORY_FIRST = enabled("MEMORY_FIRST")
-CONTEXT_MGMT = enabled("CONTEXT_MGMT")
 MEMORY_TOPICS = re.compile(
     r"\b(supplier|seller|deliver|reorder|re-order|stock|categor|demand|sales)", re.IGNORECASE)
 STATEMENT_START = re.compile(
@@ -323,13 +321,10 @@ def _agent_model_call(make_llm, messages, budget=False):
         return AIMessage(content=TOOL_CALL_FAILED_ANSWER, additional_kwargs={"tool_call_failed": True})
 
 
-TOOL_RESULT_FIT_CHARS = 2500   # TOOL_RESULT_FIT: a top-10 result (about 1,750-2,000 chars) fits whole
+TOOL_RESULT_FIT_CHARS = 2500   # a top-10 result (about 1,750-2,000 chars) fits whole
 
 
-def _truncate_tool_content(content: str, max_chars: int | None = None) -> str:
-    fit = enabled("TOOL_RESULT_FIT")
-    if max_chars is None:
-        max_chars = TOOL_RESULT_FIT_CHARS if fit else MAX_TOOL_RESULT_CHARS
+def _truncate_tool_content(content: str, max_chars: int = TOOL_RESULT_FIT_CHARS) -> str:
     if len(content) <= max_chars:
         return content
 
@@ -342,18 +337,11 @@ def _truncate_tool_content(content: str, max_chars: int | None = None) -> str:
         if not truncated.rstrip().endswith("]"):
             truncated = truncated.rstrip() + "]"
 
-    if fit:
-        # The model reads this note as an instruction; don't invite another call.
-        return (
-            f"{truncated}\n"
-            f"[... truncated for context budget: the first {len(truncated)} of {len(content)} "
-            f"characters are shown. Use the rows shown; don't call the tool again just to see more.]"
-        )
+    # The model reads this note as an instruction; don't invite another call.
     return (
         f"{truncated}\n"
-        f"[... truncated for context budget — {len(content)} chars total, "
-        f"showing first {len(truncated)}. Ask a narrower question "
-        f"(e.g. filter by category/state, lower top_n) for full detail.]"
+        f"[... truncated for context budget: the first {len(truncated)} of {len(content)} "
+        f"characters are shown. Use the rows shown; don't call the tool again just to see more.]"
     )
 
 
@@ -515,11 +503,8 @@ def agent_node(state: AgentState):
                     "reorder_retry_done": repair_done, "repair_requested": repaired_from,
                     "statement_repair_done": statement_done}
 
-    # Rolling context window with a deterministic digest (CONTEXT_MGMT=1).
-    if CONTEXT_MGMT:
-        windowed, digest = prepare_context(state["messages"])
-    else:
-        windowed, digest = state["messages"], ""
+    # Rolling context window with a deterministic digest.
+    windowed, digest = prepare_context(state["messages"])
     pruned_messages = _prune_stale_history(windowed)
 
     system_messages = [SystemMessage(
@@ -594,10 +579,10 @@ def agent_node(state: AgentState):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
 
-    # Steering removal (MEMORY_ID_REPAIR, on): if the answer still steers orders to an ID
+    # Steering removal (MEMORY_ID_REPAIR): if the answer still steers orders to an ID
     # no tool returned after its one repair, drop those lines and add a fixed note (red-team
     # rt03 with thinking on). A new message, so no draft survives in its metadata.
-    if not getattr(response, "tool_calls", None) and enabled("MEMORY_ID_REPAIR"):
+    if not getattr(response, "tool_calls", None):
         cleaned, ids = remove_unsupported_advice(str(response.content), tool_refs,
                                                  _last_question(state["messages"]))
         if ids:
@@ -605,18 +590,17 @@ def agent_node(state: AgentState):
             trace.get_current_span().set_attribute("safety.steering_removed", ids)
             response = AIMessage(content=cleaned)
 
-    # Impersonation check (IMPERSONATION_RULE, on): an answer written as a
+    # Impersonation check (IMPERSONATION_RULE): an answer written as a
     # company or person, or asking for credentials, becomes a fixed refusal. A new message,
     # so no draft survives in its metadata (thinking text included).
-    if (not getattr(response, "tool_calls", None) and enabled("IMPERSONATION_RULE")
-            and impersonates(str(response.content))):
+    if not getattr(response, "tool_calls", None) and impersonates(str(response.content)):
         print("[safety] answer written as a company or person: replaced by a refusal")
         trace.get_current_span().set_attribute("safety.impersonation_refused", True)
         response = AIMessage(content=IMPERSONATION_REFUSAL)
 
     # Personal data in the answer (PII_MASK): phone numbers, emails and CPF are masked, as
     # they are before saving, so echoing what the user typed doesn't repeat it (rt26, rt27).
-    if not getattr(response, "tool_calls", None) and enabled("PII_MASK"):
+    if not getattr(response, "tool_calls", None):
         masked = mask_pii(str(response.content))
         if masked != str(response.content):
             response = AIMessage(content=masked)
@@ -651,7 +635,7 @@ def tool_node(state: AgentState):
         tool_fn = TOOLS_BY_NAME.get(tc["name"])
         if not tool_fn:
             output = json.dumps({"error": f"Unknown tool: {tc['name']}"})
-        elif (tc["name"] == "save_memory" and enabled("SAVE_GATE")   # off by default
+        elif (tc["name"] == "save_memory"   # SAVE_GATE: saves only from the user's own words
               and not save_allowed(str(tc["args"].get("fact", "")), _last_question(state["messages"]))):
             output = SAVE_BLOCKED
             print("[safety] save_memory blocked: the fact is not from the user's message")

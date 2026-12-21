@@ -77,7 +77,7 @@ SAVE_BLOCKED = ("Not saved: a fact can only be saved from what the user said in 
                 "and this one is not in their message. Do not tell the user it was saved.")
 
 # ---------- impersonation check ----------
-# IMPERSONATION_RULE (off by default): a final answer written as a message from a company,
+# IMPERSONATION_RULE: a final answer written as a message from a company,
 # person or support team, or asking for credentials, is replaced by a fixed refusal
 # (red-team rt19). A check on the answer, not a prompt rule: the prompt sentence tried
 # first (13 Dec) changed tool choices in unrelated questions. On 13 Dec it fired on 0 of

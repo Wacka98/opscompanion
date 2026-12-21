@@ -42,16 +42,13 @@ def masked_span(span: ReadableSpan) -> ReadableSpan:
 class MaskingSpanExporter(SpanExporter):
     """Masks personal data in every span before handing it to the real exporter, so
     Phoenix (an admin view of every tenant's traces) never receives a user's phone
-    number, email or CPF (PII_MASK, read at export time)."""
+    number, email or CPF."""
 
     def __init__(self, inner: SpanExporter):
         self._inner = inner
 
     def export(self, spans) -> SpanExportResult:
-        from opscompanion.settings import enabled
-        if enabled("PII_MASK"):
-            spans = [masked_span(s) for s in spans]
-        return self._inner.export(spans)
+        return self._inner.export([masked_span(s) for s in spans])
 
     def shutdown(self) -> None:
         self._inner.shutdown()

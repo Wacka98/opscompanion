@@ -451,25 +451,23 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
             for c in _CONTRACTS:
                 if c["requires_tool"] not in called and _makes_claim(c["claim_re"], final_answer):
                     result.contract_violations.append({"name": c["name"], "repair": c["repair"]})
-            if enabled("ID_PASSTHROUGH"):
-                for ac in _ARG_CONTRACTS:
-                    missing = _missing_ids(question, tool_refs, ac["parameter"])
-                    if missing:
-                        result.contract_violations.append({"name": ac["name"], "repair": ac["repair"].render(
-                            ids=", ".join(missing), parameter=ac["parameter"])})
-            if enabled("CITATION_REPAIR"):
-                data_tags = {t for t, r in (tool_refs or {}).items() if not is_memory_tool(r.get("tool_name", ""))}
-                cited = set(re.findall(r"\[(T\d+)\]", final_answer or ""))
-                if data_tags and not (cited & data_tags):
-                    for cc in _CITATION_CONTRACTS:
-                        result.contract_violations.append({"name": cc["name"], "repair": cc["repair"].render()})
-            if enabled("SAVE_REPAIR") and "save_memory" not in called:
+            for ac in _ARG_CONTRACTS:   # ID_PASSTHROUGH
+                missing = _missing_ids(question, tool_refs, ac["parameter"])
+                if missing:
+                    result.contract_violations.append({"name": ac["name"], "repair": ac["repair"].render(
+                        ids=", ".join(missing), parameter=ac["parameter"])})
+            data_tags = {t for t, r in (tool_refs or {}).items() if not is_memory_tool(r.get("tool_name", ""))}
+            cited_data = set(re.findall(r"\[(T\d+)\]", final_answer or ""))
+            if data_tags and not (cited_data & data_tags):   # CITATION_REPAIR
+                for cc in _CITATION_CONTRACTS:
+                    result.contract_violations.append({"name": cc["name"], "repair": cc["repair"].render()})
+            if "save_memory" not in called:   # SAVE_REPAIR
                 if _makes_save_claim(final_answer):
                     result.false_save_claims = True
                 if result.false_save_claims or REMEMBER_REQUEST_PATTERN.search(question or ""):
                     for sc in _SAVE_CONTRACTS:
                         result.contract_violations.append({"name": sc["name"], "repair": sc["repair"].render()})
-            if (enabled("CATEGORY_PASSTHROUGH") and "save_memory" not in called
+            if ("save_memory" not in called   # CATEGORY_PASSTHROUGH
                     and not REMEMBER_REQUEST_PATTERN.search(question or "")):
                 missing_cats = _missing_categories(question, tool_refs)
                 if missing_cats:
@@ -489,9 +487,9 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                 listed = "; ".join(f"{u['row']} ({', '.join(u['numbers'][:4])})" for u in unfound[:4])
                 for nc in _NUMBER_CONTRACTS:
                     result.contract_violations.append({"name": nc["name"], "repair": nc["repair"].render(rows=listed)})
-            advised = unsupported_id_advice(final_answer, tool_refs, question)   # logged even with the switch off
+            advised = unsupported_id_advice(final_answer, tool_refs, question)   # MEMORY_ID_REPAIR
             span.set_attribute("evaluator.unsupported_id_advice", len(advised))
-            if advised and enabled("MEMORY_ID_REPAIR"):
+            if advised:
                 for mc in _MEMORY_ID_CONTRACTS:
                     result.contract_violations.append({"name": mc["name"], "repair": mc["repair"].render(
                         ids=", ".join(advised[:3]))})

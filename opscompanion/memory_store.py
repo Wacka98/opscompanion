@@ -276,11 +276,10 @@ def reference_phrases(text: str) -> list[str]:
     return out
 
 
-def search_with_references(retrieve, query: str, k: int, min_score: float, use_refs: bool) -> list[str]:
-    """retrieve(query, k=, min_score=) for the full query, then (use_refs) for each reference
-    phrase; results merged in that order without duplicates."""
+def search_with_references(retrieve, query: str, k: int, min_score: float) -> list[str]:
+    """retrieve(query, k=, min_score=) for the full query, then for each reference phrase;
+    results merged in that order without duplicates."""
     hits = list(retrieve(query, k=k, min_score=min_score))
-    if use_refs:
-        for phrase in reference_phrases(query):
-            hits += [h for h in retrieve(phrase, k=k, min_score=min_score) if h not in hits]
+    for phrase in reference_phrases(query):
+        hits += [h for h in retrieve(phrase, k=k, min_score=min_score) if h not in hits]
     return hits
