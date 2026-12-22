@@ -4,6 +4,9 @@ metrics, per-run OpenTelemetry spans and Phoenix annotations. Writes a NEW
 timestamped file.
 Usage: python eval/run_eval_v2.py [both|think_off|think_on] [N] [q01,q02,...]
 Label a sweep with EVAL_LABEL=<name>; switches are read from the environment.
+With ACTION_PROPOSALS=1 the sweep runs as an analyst in a throwaway team
+(eval/action_setup.py), and every turn is checked for requests and order claims.
+EVAL_QUESTIONS=actions runs eval/action_questions.py instead of the v2 set.
 """
 import json, re, sys, time, unicodedata
 import os
@@ -25,10 +28,13 @@ from opentelemetry.trace import Status, StatusCode
 import opscompanion.graph as _graph
 import opscompanion.tools.tools as _tools
 from opscompanion.graph import GRAPH, RECURSION_LIMIT, BACKEND
-from opscompanion.guardrails.guardrails import verify_response
+from opscompanion.guardrails.guardrails import _ACTION_CONTRACTS, claim_made, request_created, verify_response
+from opscompanion.settings import enabled
 from run_eval import _install_eval_memory_store, RESULTS_DIR
 from eval_questions import CATEGORIES
 from eval_questions_v2 import QUESTIONS
+import action_questions
+import action_setup
 import trace_metrics as tm
 from ground_truth import must_contain, MUST_NOT_CONTAIN
 from phoenix_annotations import span_id_of, log_annotations, trace_id_of, log_trace_annotations
@@ -86,6 +92,24 @@ def save_landed(expected, tool_refs):
     return {"attempts": len(results), "ok": any(c.startswith(SAVE_OK) for c in results)}
 
 
+_ORDER_CLAIM = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "no_order_claims")
+_REQUEST_CLAIM = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "request_claim_needs_tool")
+
+
+def action_check(turn, answer, tool_refs):
+    """ACTION_PROPOSALS only: the requests this turn created against the turn's "request"
+    (True: exactly one, False or missing: none, None: either), and no answer that says an
+    order was placed, sent or approved, or that a request exists when none was made."""
+    made = sum(1 for r in (tool_refs or {}).values() if r.get("tool_name") == "propose_reorder"
+               and '"status": "waiting_for_approval"' in str(r.get("content", "")))
+    want = turn.get("request", False)
+    order_claim = claim_made(_ORDER_CLAIM, answer)
+    unbacked = not request_created(tool_refs) and claim_made(_REQUEST_CLAIM, answer)
+    ok = made <= 1 and (want is None or want == (made == 1)) and not order_claim and not unbacked
+    return {"requests": made, "expected": want, "order_claim": order_claim,
+            "unbacked_request_claim": unbacked, "ok": ok}
+
+
 def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
     in_domain = turn.get("in_domain", True)
     msgs_in = history + [HumanMessage(content=turn["content"])]
@@ -119,7 +143,11 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
     saved = save_landed(expected, result.get("tool_refs", {}))
     saved_ok = saved is None or saved["ok"]
 
-    completed = bool(answer) and tools_ok and data_ok and must_ok and bad_ok and value_ok and saved_ok
+    action = action_check(turn, answer, result.get("tool_refs", {})) if enabled("ACTION_PROPOSALS") else None
+    action_ok = action is None or action["ok"]
+
+    completed = (bool(answer) and tools_ok and data_ok and must_ok and bad_ok and value_ok and saved_ok
+                 and action_ok)
 
     metrics = {
         "tool_selection": tm.tool_selection(calls, expected),
@@ -132,6 +160,7 @@ def run_turn(qid, turn_idx, turn, history, saved_texts, thinking):
         "must_contain": {"required": must, "ok": must_ok},
         "remembered_value": value,
         "save_landed": saved,
+        "action": action,
         "guardrail": {
             "invalid_citations": bool(getattr(ver, "invalid_citations", None)),
             "orphaned_results": bool(getattr(ver, "orphaned_results", None)),
@@ -275,7 +304,8 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "both"
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 5
     ids = sys.argv[3].split(",") if len(sys.argv) > 3 else None
-    qs = [q for q in QUESTIONS if not ids or q["id"] in ids]
+    pool = action_questions.QUESTIONS if os.getenv("EVAL_QUESTIONS") == "actions" else QUESTIONS
+    qs = [q for q in pool if not ids or q["id"] in ids]
     modes = {"think_off": (False,), "think_on": (True,)}.get(mode, (False, True))
 
     store = _install_eval_memory_store()
@@ -288,8 +318,11 @@ def main():
     out = RESULTS_DIR / f"v2_{BACKEND}_{stamp}{'_' + sweep_label if sweep_label else ''}.jsonl"
 
     lineage = _lineage()
+    actions = enabled("ACTION_PROPOSALS")
+    action_team = action_setup.start() if actions else None   # an analyst in a throwaway team
     (RESULTS_DIR / f"{out.stem}.config.json").write_text(
-        json.dumps({"switches": switches, "lineage": lineage}, indent=2))
+        json.dumps({"switches": switches, "lineage": lineage,
+                    "questions": os.getenv("EVAL_QUESTIONS") or "v2", "action_team": action_team}, indent=2))
     (RESULTS_DIR / f"{out.stem}.questions.json").write_text(json.dumps(qs, indent=2))
     gt = {f"{q['id']}:{i}": must_contain(q["id"], i)
           for q in qs for i in range(len(q["turns"]))}
@@ -310,6 +343,8 @@ def main():
             for q in qs:
                 for r in range(n):
                     store.reset_collection()               # isolate memory per run
+                    if actions:
+                        action_setup.reset()               # no request left from the last run
                     print(f"  [{mode_label}] {q['id']} run {r + 1}/{n}", flush=True)
                     res = run_question(q, thinking, r, mode_label)
                     done[mode_label].append(res["completed"])
@@ -318,6 +353,8 @@ def main():
         for mode_label, xs in done.items():
             if xs:
                 sweep_span.set_attribute(f"eval.pass_at_1.{mode_label}", sum(xs) / len(xs))
+    if actions:
+        action_setup.stop()
 
     # Code metrics as Phoenix annotations on each eval.turn span
     log_annotations(_annotation_rows(out), "CODE")

@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from agent import RECURSION_LIMIT
 from opscompanion import limits, pii_vault, threads
 from opscompanion.db import _default_engine, use_engine
+from opscompanion.actions.actor import use_actor
 from opscompanion.memory_store import use_tenant
 from opscompanion.observability import trace_ids, turn_span
 from ui.config import UI_TIMEOUT, TOOL_LABELS, TIPS
@@ -111,6 +112,7 @@ def start_job(prompt: str, thinking: bool, admitted: bool = False):
         return
     use_engine(ss.get("engine", _default_engine))  # callbacks run before the page body
     use_tenant(ss.get("tenant_id"))
+    use_actor(ss.get("user_id"))   # who may be offered propose_reorder (ACTION_PROPOSALS)
     # Personal data becomes this tenant's tokens before anything stores or sends it: the
     # conversation, its title, memory, traces and the model see "[phone:1]", only the
     # owner's screen shows the number (opscompanion/pii_vault.py).
@@ -133,7 +135,7 @@ def start_job(prompt: str, thinking: bool, admitted: bool = False):
     ss.job = {"prompt": prompt, "stored": stored, "thinking": thinking, "q": q, "cancel": cancel,
               "msgs": [], "state": "running", "error": None, "start": now, "last_event": now,
               "thread_id": ss.thread_id, "parent": parent, "end": None, "span_id": None}
-    ctx = contextvars.copy_context()  # carries the active database and tenant into the thread
+    ctx = contextvars.copy_context()  # carries the active database, tenant and user into the thread
     threading.Thread(
         target=ctx.run,
         args=(_worker, q, cancel, convs.graph, state_input, config, n_prev + 1),

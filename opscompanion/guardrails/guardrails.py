@@ -32,7 +32,7 @@ from opentelemetry import trace
 
 from opscompanion.guardrails.grounding import ungrounded_numbers
 from opscompanion.guardrails.guardrail_rules import load_contracts, load_argument_contracts, load_section
-from opscompanion.tools.tool_registry import is_memory_tool
+from opscompanion.tools.tool_registry import is_action_tool, is_memory_tool
 from opscompanion.settings import enabled
 
 tracer = trace.get_tracer("opscompanion.guardrails")
@@ -183,6 +183,8 @@ _CATEGORY_CONTRACTS = load_section("category_contracts")
 _ROW_CONTRACTS = load_section("row_contracts")
 _MEMORY_ID_CONTRACTS = load_section("memory_id_contracts")
 _NUMBER_CONTRACTS = load_section("number_contracts")
+_ACTION_CONTRACTS = [{**c, "claim_re": re.compile(c["claim"], re.IGNORECASE | re.VERBOSE) if c.get("claim") else None}
+                     for c in load_section("action_contracts")]
 
 
 # An identifier the user names: a 32-hex Olist ID, or a hyphenated identifier of 3+ parts.
@@ -387,6 +389,29 @@ def remove_unsupported_advice(final_answer: str, tool_refs: dict, question: str 
     return text + "\n\n" + STEERING_REMOVED_NOTE.format(ids=", ".join(ids)), ids
 
 
+# A claim in a negated or conditional clause isn't one: "No order has been placed yet" is the
+# disclaimer the model should write (actsmoke3, a04 run 0, where it cost the turn's repair).
+_NEGATION = re.compile(r"\b(?:no|not|nothing|never|none|yet\s+to|until|unless|before|once|if|cannot)\b|n't\b",
+                       re.IGNORECASE)
+
+
+def claim_made(pattern: re.Pattern, text: str) -> bool:
+    """True if pattern matches in a clause with no negation or condition before the match."""
+    text = text or ""
+    for m in pattern.finditer(text):
+        start = max(text.rfind(c, 0, m.start()) for c in ".!?;:\n") + 1
+        if not _NEGATION.search(text[start:m.end()]):
+            return True
+    return False
+
+
+def request_created(tool_refs: dict) -> bool:
+    """True if propose_reorder created a request this turn (ACTION_PROPOSALS)."""
+    return any(is_action_tool(r.get("tool_name", ""))
+               and '"status": "waiting_for_approval"' in str(r.get("content", ""))
+               for r in (tool_refs or {}).values())
+
+
 def _makes_save_claim(text: str) -> bool:
     """True if a sentence claims or promises a save. Questions, offers and
     negated claims ("nothing was saved to memory") don't count."""
@@ -487,6 +512,17 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                 listed = "; ".join(f"{u['row']} ({', '.join(u['numbers'][:4])})" for u in unfound[:4])
                 for nc in _NUMBER_CONTRACTS:
                     result.contract_violations.append({"name": nc["name"], "repair": nc["repair"].render(rows=listed)})
+            if enabled("ACTION_PROPOSALS"):   # what an answer may say about requests and orders
+                created = request_created(tool_refs)
+                tried = any(is_action_tool(r.get("tool_name", "")) for r in (tool_refs or {}).values())
+                for ac in _ACTION_CONTRACTS:
+                    if ac["when"] == "no_figures":
+                        broken = tried and not created and "suggest_reorder" not in called
+                    else:
+                        broken = ((ac["when"] == "always" or not created)
+                                  and claim_made(ac["claim_re"], final_answer))
+                    if broken:
+                        result.contract_violations.append({"name": ac["name"], "repair": ac["repair"].render()})
             advised = unsupported_id_advice(final_answer, tool_refs, question)   # MEMORY_ID_REPAIR
             span.set_attribute("evaluator.unsupported_id_advice", len(advised))
             if advised:

@@ -21,16 +21,21 @@ def build_system_prompt(
     domain: str = "supply chain operation planning",
     tools: list[dict] | None = None,
     max_categories: str = "2-3",
+    actions: bool = False,
 ) -> str:
+    """actions=True: the prompt for a model offered propose_reorder (ACTION_PROPOSALS,
+    analysts in a team): the tool in the list, and rule 16."""
     template = _env.get_template("system_prompt.j2")
     return template.render(
         assistant_name=assistant_name,
         domain=domain,
-        tools=tools if tools is not None else TOOLS,
+        tools=tools if tools is not None else prompt_tool_list(actions),
         max_categories=max_categories,
         contracts=load_contracts(),
+        actions=actions,
     ).strip()
 
 
 # Backwards-compatible constant if other modules still import SYSTEM_PROMPT
 SYSTEM_PROMPT = build_system_prompt()
+SYSTEM_PROMPT_ACTIONS = build_system_prompt(actions=True)

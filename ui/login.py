@@ -3,6 +3,7 @@ import time
 import streamlit as st
 
 from opscompanion import accounts, limits, sessions
+from opscompanion.actions import drafts as requests_drafts
 from ui.styles import logo
 
 ss = st.session_state
@@ -17,7 +18,7 @@ NO_ACCOUNTS = (
 
 @st.cache_resource(show_spinner=False)
 def _schema_ready() -> bool:
-    accounts.ensure_schema()
+    requests_drafts.ensure_schema()   # accounts, teams, the audit log, requests, then drafts
     return True
 
 

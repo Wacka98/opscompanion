@@ -11,6 +11,7 @@ TOOL_LABELS = {
     "analyze_supplier_quality": "Scoring supplier quality",
     "get_regional_demand": "Mapping regional demand",
     "suggest_reorder": "Building a reorder recommendation",
+    "propose_reorder": "Preparing a reorder request for approval",
 }
 
 TIPS = [

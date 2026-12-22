@@ -14,6 +14,7 @@ import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 import opscompanion.graph as graph_module
+from opscompanion.actions.tool import ACTION_TOOLS
 from opscompanion.prompting.prompts import build_system_prompt
 from opscompanion.settings import SWITCHES
 from opscompanion.tools.tool_registry import prompt_tool_list
@@ -62,3 +63,24 @@ def test_both_backends_send_this_schema(shipped_defaults, backend, thinking):
 
 def test_system_prompt_matches_snapshot(shipped_defaults):
     _check("system_prompt.txt", build_system_prompt(tools=prompt_tool_list()) + "\n")
+
+
+# ACTION_PROPOSALS: what an analyst in a team is shown instead (actions/actor.may_propose).
+def _schema_with_actions() -> list[dict]:
+    return [convert_to_openai_tool(t) for t in graph_module.TOOLS + ACTION_TOOLS]
+
+
+def test_tool_schema_with_actions_matches_snapshot(shipped_defaults):
+    _check("tool_schema_actions.json", json.dumps(_schema_with_actions(), indent=2, ensure_ascii=False) + "\n")
+
+
+@pytest.mark.parametrize("backend", ["ollama", "groq"])
+@pytest.mark.parametrize("thinking", [False, True])
+def test_both_backends_send_the_actions_schema(shipped_defaults, backend, thinking):
+    bound = graph_module.build_llm(thinking=thinking, backend=backend, actions=True)
+    assert bound.kwargs["tools"] == _schema_with_actions()
+
+
+def test_system_prompt_with_actions_matches_snapshot(shipped_defaults):
+    _check("system_prompt_actions.txt",
+           build_system_prompt(tools=prompt_tool_list(actions=True), actions=True) + "\n")

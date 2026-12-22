@@ -65,6 +65,17 @@ def test_tenants_are_random_and_distinct():
     assert accounts.authenticate("bob", "password-b").tenant_id == b.tenant_id
 
 
+def test_two_accounts_can_never_share_a_tenant():
+    """The tenant ID scopes memory, conversations, the personal data vault and usage
+    budgets, so a shared one would show each account the other's. Teams get their own
+    team_id instead; this keeps anyone from building them by sharing a tenant."""
+    a = accounts.create_user("alice", "password-a")
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with accounts.connect() as conn:
+            conn.execute("INSERT INTO app_users (user_id, tenant_id, password_hash) VALUES (%s, %s, %s)",
+                         ("bob", a.tenant_id, "x"))
+
+
 def test_password_is_hashed_not_stored():
     accounts.create_user("alice", "correct horse")
     row = _row("alice")

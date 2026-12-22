@@ -1,7 +1,9 @@
 # Tool registry: one entry per agent tool, in system-prompt order. The agent binds them
 # memory tools first, then data tools (tool_registry.bind_order; the tool schema snapshot
 # fails if that order changes, since it reaches the model).
-#   kind     data (cited [T#]) or memory (cited [M#])
+#   kind     data (cited [T#]), memory (cited [M#]) or action (cited [T#]; offered only
+#            with ACTION_PROPOSALS, to analysts in a team, and run by graph.tool_node
+#            itself, not bound in TOOLS)
 #   summary  one-line description in the system prompt's tool list
 # tests/test_tool_registry.py checks the agent binds exactly these.
 tools:
@@ -26,3 +28,6 @@ tools:
   - name: search_memory
     kind: memory
     summary: Check long-term memory for prior decisions (read-only)
+  - name: propose_reorder
+    kind: action
+    summary: Create a reorder request that waits for a teammate's approval

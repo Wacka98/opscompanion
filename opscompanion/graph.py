@@ -22,14 +22,16 @@ from opentelemetry import trace
 from typing_extensions import TypedDict
 from opscompanion.tools import tools as tool_impls
 from opscompanion.tools.tools import SESSION_ID
-from opscompanion.prompting.prompts import SYSTEM_PROMPT
+from opscompanion.prompting.prompts import SYSTEM_PROMPT, SYSTEM_PROMPT_ACTIONS
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from opscompanion.guardrails.guardrails import verify_response, log_verification, remove_unsupported_advice
 from opscompanion.guardrails import runtime_checks, content_filter
 from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
 from opscompanion.llm.circuit_breaker import CircuitBreaker, is_backend_failure
-from opscompanion.tools.tool_registry import is_memory_tool, tools_in_bind_order
+from opscompanion.tools.tool_registry import is_action_tool, is_memory_tool, tools_in_bind_order
+from opscompanion.actions import actor as action_actor, service as action_service
+from opscompanion.actions.tool import ACTION_TOOLS
 from opscompanion import tool_cache
 
 _memory_store = MemoryStore()
@@ -180,7 +182,9 @@ def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOU
         raise TimeoutError(f"LLM call exceeded hard timeout of {timeout}s")
 
 # ── LLM builder ─────────────────────────────────────────────
-def build_llm(thinking: bool = False, backend: str | None = None):
+def build_llm(thinking: bool = False, backend: str | None = None, actions: bool = False):
+    """The agent's model with its tools bound; actions=True adds propose_reorder after
+    them (ACTION_PROPOSALS, analysts in a team: actions/actor.may_propose)."""
     if (backend or BACKEND) == "groq":
         llm = ChatGroq(
             model=GROQ_MODEL,
@@ -200,7 +204,7 @@ def build_llm(thinking: bool = False, backend: str | None = None):
             timeout=OLLAMA_TIMEOUT,
             reasoning=OLLAMA_REASONING_EFFORT_ON if thinking else OLLAMA_REASONING_EFFORT_OFF,
         )
-    return llm.bind_tools(TOOLS)
+    return llm.bind_tools(TOOLS + ACTION_TOOLS if actions else TOOLS)
 
 
 # ── Model fallback (MODEL_FALLBACK) ──────────────────────────
@@ -510,8 +514,12 @@ def agent_node(state: AgentState):
     windowed, digest = prepare_context(state["messages"])
     pruned_messages = _prune_stale_history(windowed)
 
+    # ACTION_PROPOSALS: an analyst in a team is offered propose_reorder (its prompt rule and
+    # tool). Off, or anyone else: exactly the input as before.
+    offer_actions = action_actor.may_propose()
     system_messages = [SystemMessage(
-        content=SYSTEM_PROMPT + (("\n\n" + digest) if digest else ""))]
+        content=(SYSTEM_PROMPT_ACTIONS if offer_actions else SYSTEM_PROMPT)
+        + (("\n\n" + digest) if digest else ""))]
     latest_human = next(
         (m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), ""
     )
@@ -522,7 +530,9 @@ def agent_node(state: AgentState):
     messages = system_messages + pruned_messages
 
     def make_llm(backend):
-        return build_llm(thinking=thinking, backend=backend)
+        if offer_actions:
+            return build_llm(thinking=thinking, backend=backend, actions=True)
+        return build_llm(thinking=thinking, backend=backend)   # the call as before the switch
 
     response = _agent_model_call(make_llm, messages, budget=True)
 
@@ -644,7 +654,12 @@ def tool_node(state: AgentState):
         next_index += 1
 
         tool_fn = TOOLS_BY_NAME.get(tc["name"])
-        if not tool_fn:
+        if is_action_tool(tc["name"]) and enabled("ACTION_PROPOSALS"):
+            # Checked against this turn's results and saved as a request waiting for approval,
+            # or refused; never cached, and its result is written by code, so not filtered.
+            output = action_service.propose(tc["args"], tool_refs,
+                                            question=_last_question(state["messages"]))
+        elif not tool_fn:
             output = json.dumps({"error": f"Unknown tool: {tc['name']}"})
         elif (tc["name"] == "save_memory"   # SAVE_GATE: saves only from the user's own words
               and not save_allowed(str(tc["args"].get("fact", "")), _last_question(state["messages"]))):

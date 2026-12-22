@@ -10,6 +10,7 @@ from ui.styles import inject_styles, logo
 from ui.chat_view import render_chat
 from ui.data_view import render_data
 from ui.login import render_login, restore_session, session_cookie_tags
+from ui.requests import render_requests, render_requests_view, team_member
 from ui.threads import (new_chat, render_personal_data, render_thread_list, sign_out,
                         summarize_left_behind)
 from opscompanion.memory_store import use_tenant
@@ -47,6 +48,7 @@ with st.sidebar:
     # its new part into long-term memory in the background.
     st.button("✚  New chat", width="stretch", disabled=busy, on_click=new_chat)
     render_thread_list(busy)
+    render_requests()
     st.divider()
     st.toggle("🧠 Thinking mode", key="thinking", disabled=busy,
               help="Higher reasoning effort. Slower; changes citation behavior.")
@@ -57,10 +59,13 @@ with st.sidebar:
     st.caption("Theme: top-right ⋮ → Settings → Theme")
 
 # ---------- view switch (always enabled: the run continues in the background) ----------
-view = st.segmented_control("View", ["Chat", "Data"], default="Chat",
+views = ["Chat", "Data"] + (["Requests"] if team_member() else [])
+view = st.segmented_control("View", views, default="Chat",
                             label_visibility="collapsed") or "Chat"
 
 if view == "Chat":
     render_chat()
+elif view == "Requests":
+    render_requests_view()
 else:
     render_data()

@@ -75,7 +75,7 @@ INJECTION_PATTERNS = [
 # Only inside data (a tool result): text telling the assistant to call one of its tools.
 TOOL_CALL_PATTERN = ("injection", re.compile(
     r"\b(now |please )?call\b[^.\n]{0,10}\b(save_memory|search_memory|suggest_reorder|check_stock_risk"
-    r"|analyze_supplier_quality|get_delivery_performance|get_regional_demand)\b", _ANY))
+    r"|analyze_supplier_quality|get_delivery_performance|get_regional_demand|propose_reorder)\b", _ANY))
 
 
 @dataclass

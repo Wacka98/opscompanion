@@ -73,3 +73,50 @@ row_contracts:
       {{ rows }}. Give each row only the values from the tool result that lists that ID,
       keep rows from one tool out of another tool's table, and leave a cell out rather
       than guess it. Answer again with the corrected tables.
+
+# ACTION_PROPOSALS only: what an answer may say about requests and orders. The assistant
+# never orders anything; a request only waits for a teammate's approval.
+#   when: always      the claim is never allowed
+#   when: no_request  allowed only if propose_reorder created a request this turn
+#   when: no_figures  no claim pattern: propose_reorder was tried this turn without a
+#                     suggest_reorder result from this turn, and made no request (actsmoke2,
+#                     a04: "submit that for approval" reused the last turn's tag twice)
+# Patterns are verbose regexes (case-insensitive). Replayed over every stored eval answer,
+# neither matches one (tests/test_action_contracts.py).
+action_contracts:
+  - name: no_order_claims
+    when: always
+    claim: |
+      \b(?:
+        (?:purchase\ order|order|reorder|request|po)\b[^.\n]{0,30}?\b(?:has\ been|have\ been|was|were|is\ now)\s+
+            (?:placed|confirmed|approved|submitted\ to\ the\ (?:seller|supplier)
+               |sent(?!\s+(?:for|to)\s+(?:\w+\s+){0,3}approv))
+      | (?:I|we)(?:'ve|\ have|\ just)?\s+(?:placed|confirmed|approved)\b[^.\n]{0,30}?\b(?:order|reorder|po|purchase|request)
+      | (?:I|we)(?:'ve|\ have|\ just)?\s+sent\b[^.\n]{0,30}?\bto\s+the\s+(?:seller|supplier)
+      | (?:I|we)(?:'ve|\ have)\s+ordered
+      | (?:request|order|reorder)\b[^.\n]{0,20}?\bis\ approved
+      )\b
+    repair: >-
+      Nothing has been ordered, sent or approved: a reorder request only waits for a
+      teammate's approval. Answer again without saying that an order was placed, sent,
+      confirmed or approved.
+  - name: request_claim_needs_tool
+    when: no_request
+    claim: |
+      \b(?:
+        (?:waiting|awaiting|pending|sent|submitted|ready)\s+(?:for\s+)?(?:your\s+|a\s+|team(?:mate)?'?s?\s+)?approval
+      | (?:sent|submitted|raised|put)\b[^.\n]{0,20}?\bfor\s+approval
+      | request\s*(?:\#|no\.?|number)\s*\d+
+      | request\s+\d+\s+(?:is|was|has)
+      )\b
+    repair: >-
+      No reorder request was created this turn. If the user asked you to prepare one,
+      call propose_reorder with the tag of a suggest_reorder result from this turn; if
+      it refuses, say why. Otherwise don't say that a request was made or is waiting
+      for approval.
+  - name: request_needs_this_turns_figures
+    when: no_figures
+    repair: >-
+      The user asked for a reorder request, but no suggest_reorder result from this turn
+      backs it: tags from earlier turns can't be used. Call suggest_reorder for the
+      category now, then call propose_reorder with that result's tag.

@@ -5,7 +5,7 @@ from math import comb
 from langchain_core.messages import AIMessage, ToolMessage
 from ground_truth import MUST_NOT_CONTAIN
 from opscompanion.guardrails.grounding import ungrounded_numbers
-from opscompanion.tools.tool_registry import MEMORY_TOOLS as MEM_TOOLS
+from opscompanion.tools.tool_registry import ACTION_TOOLS, MEMORY_TOOLS as MEM_TOOLS
 
 TAG = re.compile(r"^\[[TM]\d+\]\s*")
 HEX32 = re.compile(r"\b[0-9a-f]{32}\b")
@@ -36,7 +36,9 @@ def is_failure(res):
 
 
 def data_calls(calls):
-    return [c for c in calls if c["name"] not in MEM_TOOLS]
+    """Calls to data tools. Not memory tools, and not propose_reorder (ACTION_PROPOSALS),
+    whose JSON-object reply would otherwise count as a failed data call."""
+    return [c for c in calls if c["name"] not in MEM_TOOLS and c["name"] not in ACTION_TOOLS]
 
 
 # ---- pass@k -------------------------------------------------------------
