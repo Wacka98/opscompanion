@@ -25,7 +25,8 @@ from opscompanion.actions.checks import Problem
 log = logging.getLogger(__name__)
 
 NOTHING_ORDERED = ("Nothing has been ordered. A teammate who approves requests must approve "
-                   "it first.")
+                   "it first. The approver sees only these figures: a note or message from the user "
+                   "isn't passed on, so say that if they gave one.")
 
 
 def _refused(problems: list[Problem]) -> str:

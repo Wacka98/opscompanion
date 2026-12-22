@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS app_drafts (
 );
 CREATE OR REPLACE FUNCTION app_drafts_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' THEN
-        RAISE EXCEPTION 'a saved draft never changes' USING ERRCODE = 'check_violation';
+    IF TG_OP <> 'INSERT' THEN
+        RAISE EXCEPTION 'a saved draft never changes and stays on record' USING ERRCODE = 'check_violation';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM app_requests r
                    WHERE r.request_id = NEW.request_id AND r.team_id = NEW.team_id
@@ -69,7 +69,7 @@ BEGIN
     RETURN NEW;
 END $$;
 CREATE OR REPLACE TRIGGER app_drafts_guard
-    BEFORE INSERT OR UPDATE ON app_drafts FOR EACH ROW EXECUTE FUNCTION app_drafts_guard();
+    BEFORE INSERT OR UPDATE OR DELETE ON app_drafts FOR EACH ROW EXECUTE FUNCTION app_drafts_guard();
 """
 
 _COLUMNS = "request_id, team_id, number, language, source, body, document, attempts, created_by, created_at"

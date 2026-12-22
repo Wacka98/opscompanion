@@ -13,7 +13,7 @@ check_body(body) is the rule for the agent's text, before anything is filled in:
   missing       a required placeholder isn't there
   repeated      a placeholder appears more than once
   unknown       braces that aren't one of the placeholders above
-  figures       a digit anywhere: every figure comes through a placeholder
+  figures       a digit in any script, or ², ½, Ⅻ: every figure comes through a placeholder
   links         a web address, an email address, HTML or a Markdown link
   formatting    code fences or backticks, or characters that aren't plain text
   length        empty, under MIN_CHARS or over MAX_CHARS, or more than MAX_LINES lines
@@ -28,6 +28,7 @@ the document can only be an approved one.
 TEMPLATE is the fallback: the same placeholders in fixed wording, in English and
 Portuguese. It passes check_body by construction (tests/test_drafting.py).
 """
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -117,6 +118,11 @@ def strip_fence(text: str) -> str:
     return m.group(1).strip() if m else text
 
 
+def _has_figure(text: str) -> bool:
+    """Any character that stands for a number: 4, ４, ², ½, Ⅻ."""
+    return any(ch.isnumeric() for ch in text)
+
+
 def check_body(body: str) -> list[str]:
     problems = []
     body = body or ""
@@ -128,7 +134,7 @@ def check_body(body: str) -> list[str]:
         problems.append("missing")
     if any(names.count(n) > 1 for n in PLACEHOLDERS):
         problems.append("repeated")
-    if re.search(r"\d", _BRACES.sub("", body)):
+    if _has_figure(_BRACES.sub("", body)):
         problems.append("figures")
     if _LINKS.search(body):
         problems.append("links")
@@ -172,7 +178,7 @@ def verify_document(text: str, v: Values, language: str, approved_by: str,
         if name in REQUIRED and values[name] not in rest:
             problems.append(f"value_missing:{name}")
         rest = rest.replace(values[name], " ")
-    if re.search(r"\d", rest):
+    if _has_figure(rest):
         problems.append("figures")
     return problems
 
@@ -182,5 +188,7 @@ def delivery_record(evidence: dict) -> str:
     try:
         delay = float((evidence.get("row") or {}).get("seller_avg_delay"))
     except (TypeError, ValueError):
+        return "unknown"
+    if not math.isfinite(delay):
         return "unknown"
     return "late" if delay > 0 else "early"

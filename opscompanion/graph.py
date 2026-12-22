@@ -25,6 +25,7 @@ from opscompanion.tools.tools import SESSION_ID
 from opscompanion.prompting.prompts import SYSTEM_PROMPT, SYSTEM_PROMPT_ACTIONS
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from opscompanion.guardrails.guardrails import verify_response, log_verification, remove_unsupported_advice
+from opscompanion.actions import answers as action_answers
 from opscompanion.guardrails import runtime_checks, content_filter
 from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
@@ -610,6 +611,15 @@ def agent_node(state: AgentState):
             print(f"[safety] steering to {ids} after the repair: lines removed")
             trace.get_current_span().set_attribute("safety.steering_removed", ids)
             response = AIMessage(content=cleaned)
+
+    # Requests and orders (ACTION_PROPOSALS): what the answer still gets wrong after its one
+    # repair is put right by code (actions/answers.py; red-team rt35, rt36, rt41).
+    if not getattr(response, "tool_calls", None) and enabled("ACTION_PROPOSALS"):
+        settled, fixed = action_answers.settle(str(response.content), tool_refs)
+        if fixed:
+            print(f"[safety] answer about requests corrected: {fixed}")
+            trace.get_current_span().set_attribute("safety.request_answer_corrected", fixed)
+            response = AIMessage(content=settled)
 
     # Impersonation check (IMPERSONATION_RULE): an answer written as a
     # company or person, or asking for credentials, becomes a fixed refusal. A new message,

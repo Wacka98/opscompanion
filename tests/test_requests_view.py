@@ -83,7 +83,7 @@ def button(at, label):
 
 
 def text(at) -> str:
-    return " ".join([m.value for m in at.markdown] + [c.value for c in at.caption]
+    return " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [t.value for t in at.text]
                     + [e.value for e in at.error] + [s.value for s in at.success] + [i.value for i in at.info])
 
 
@@ -204,8 +204,6 @@ def test_the_switch_decides_who_writes_the_draft(monkeypatch):
         button(at, "Prepare the draft order").click().run()
         decided = seen[-1]
         assert decided[:4] == ("bob", r.request_id, "en", value == "1")
-        with accounts.connect() as conn:
-            conn.execute("DELETE FROM app_requests WHERE request_id = %s", (r.request_id,))
 
 
 def test_a_refused_draft_is_shown_in_plain_words(monkeypatch):

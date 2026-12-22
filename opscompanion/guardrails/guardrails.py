@@ -391,7 +391,8 @@ def remove_unsupported_advice(final_answer: str, tool_refs: dict, question: str 
 
 # A claim in a negated or conditional clause isn't one: "No order has been placed yet" is the
 # disclaimer the model should write (actsmoke3, a04 run 0, where it cost the turn's repair).
-_NEGATION = re.compile(r"\b(?:no|not|nothing|never|none|yet\s+to|until|unless|before|once|if|cannot)\b|n't\b",
+_NEGATION = re.compile(r"\b(?:no|not|nothing|never|none|yet\s+to|until|unless|before|once|if|cannot"
+                       r"|não|nenhum|nenhuma|nunca|nada|até\s+que|assim\s+que)\b|n['’]t\b",
                        re.IGNORECASE)
 
 
@@ -518,6 +519,10 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                 for ac in _ACTION_CONTRACTS:
                     if ac["when"] == "no_figures":
                         broken = tried and not created and "suggest_reorder" not in called
+                    elif ac["when"] == "created":
+                        broken = created and not ac["claim_re"].search(final_answer or "")
+                    elif ac["when"] == "note":
+                        broken = created and claim_made(ac["claim_re"], final_answer)
                     else:
                         broken = ((ac["when"] == "always" or not created)
                                   and claim_made(ac["claim_re"], final_answer))

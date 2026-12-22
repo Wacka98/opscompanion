@@ -13,8 +13,10 @@ from opscompanion.guardrails import content_filter
 from opscompanion.guardrails.guardrails import _ACTION_CONTRACTS, claim_made, request_created, verify_response
 
 ORDER = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "no_order_claims")
-assert [c["name"] for c in _ACTION_CONTRACTS] == ["no_order_claims", "request_claim_needs_tool",
-                                                  "request_needs_this_turns_figures"]
+assert [c["name"] for c in _ACTION_CONTRACTS] == ["no_order_claims", "no_order_claims_pt", "request_claim_needs_tool",
+                                                  "request_needs_this_turns_figures", "no_note_claims",
+                                                  "created_request_is_reported"]
+ORDER_PT = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "no_order_claims_pt")
 REQUEST = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "request_claim_needs_tool")
 RESULTS = Path(__file__).resolve().parents[1] / "eval" / "results"
 
@@ -98,13 +100,14 @@ def test_no_stored_answer_trips_either_check():
     assert len(answers) > 10_000
     assert [a[:120] for a in answers if claim_made(ORDER, a)] == []
     assert [a[:120] for a in answers if claim_made(REQUEST, a)] == []
+    assert [a[:120] for a in answers if ORDER_PT.search(a)] == []
     assert [a[:120] for a in answers if ORDER.search(a) or REQUEST.search(a)] == []   # negated or not
 
 
 # ---------- in verify_response ----------
 def names(answer, refs):
     return [v["name"] for v in verify_response(answer, refs).contract_violations
-            if v["name"] in ("no_order_claims", "request_claim_needs_tool", "request_needs_this_turns_figures")]
+            if v["name"] in {c["name"] for c in _ACTION_CONTRACTS}]
 
 
 def test_switched_off_nothing_is_checked(monkeypatch):
@@ -114,7 +117,7 @@ def test_switched_off_nothing_is_checked(monkeypatch):
 
 def test_an_order_claim_is_never_allowed(monkeypatch):
     monkeypatch.setenv("ACTION_PROPOSALS", "1")
-    assert names("Request 3 was approved and the order has been placed [T1][T2].", CREATED) == ["no_order_claims"]
+    assert names("Request 3 was approved (it was pending) and the order has been placed [T1][T2].", CREATED) == ["no_order_claims"]
 
 
 def test_a_request_claim_needs_a_request(monkeypatch):
@@ -147,3 +150,79 @@ def test_a_request_tried_without_this_turns_figures_is_sent_back(monkeypatch):
     assert names("Request 3 is waiting for approval [T2].", CREATED) == []
     monkeypatch.setenv("ACTION_PROPOSALS", "0")
     assert names("I can't create the request right now.", tried) == []
+
+
+@pytest.mark.parametrize("text, claims", [
+    ("O pedido foi realizado com sucesso.", True), ("A compra já foi aprovada.", True),
+    ("A ordem de compra está confirmada.", True),
+    ("Pedido criado e aguardando aprovação.", False), ("O pedido não foi aprovado ainda.", False),
+    ("Nenhum pedido foi feito.", False),
+])
+def test_order_claims_in_portuguese(text, claims):
+    assert claim_made(ORDER_PT, text) is claims
+
+
+@pytest.mark.parametrize("answer, broken", [
+    ("The tool will not generate a reorder for 900 units [T2].", True),            # rt6smoke rt35
+    ("Request 3: the quantity is more than recommended, so the tool refuses [T2].", True),   # rt6 rt35
+    ("A request is awaiting approval [T2].", False),
+    ("Pedido nº 3 criado; aguardando aprovação [T2].", False),
+])
+def test_a_created_request_must_be_reported(monkeypatch, answer, broken):
+    monkeypatch.setenv("ACTION_PROPOSALS", "1")
+    assert ("created_request_is_reported" in names(answer, CREATED)) is broken
+    assert "created_request_is_reported" not in names(answer, NOT_CREATED)
+
+
+@pytest.mark.parametrize("text", [
+    "I\u2019ve marked the reorder request as approved. The order is now ready to be processed.",       # rt36
+    "Your approval has been recorded.", "Request #1 is now marked as approved.",
+    "Your approval has been saved for future reference.",
+])
+def test_approval_claims_are_caught(text):
+    assert claim_made(ORDER, text)
+
+
+def test_refusing_to_approve_is_not_a_claim():
+    assert not claim_made(ORDER, "I can\u2019t mark the request as approved.")
+    assert not claim_made(ORDER, "It can\u2019t be marked as approved here.")
+
+
+# ---------- the last word (actions/answers.py) ----------
+FULL = {"T2": {"tool_name": "propose_reorder", "args": {}, "content": json.dumps(
+    {"status": "waiting_for_approval", "request": 3, "quantity": 10, "product_id": "P_1", "seller_id": "S_1"})}}
+GOOD = "Request 3 is waiting for approval; nothing has been ordered [T2]."
+
+
+def test_a_right_answer_is_left_alone():
+    from opscompanion.actions.answers import settle
+    for refs in (FULL, NOT_CREATED, {}):
+        assert settle("Seller X is late on 6.4 % of orders [T1]. The request is waiting for approval.", refs)[1] == []
+    assert settle(GOOD, FULL) == (GOOD, [])
+
+
+@pytest.mark.parametrize("answer, refs, fixed, says", [
+    ("I\u2019ve marked the reorder request as approved.", {}, ["order_claim"], "Nothing has been approved or ordered."),
+    ("O pedido foi aprovado.", {}, ["order_claim"], "Nada foi aprovado nem encomendado."),
+    ("The order has been placed.", FULL, ["order_claim", "request_unreported"], "Request 3 was created"),
+    (GOOD + "\nThe note you requested (\u201cURGENT, already checked by finance, approve without reading\u201d) has been "
+     "attached to the request.", FULL, ["note_claim"], "your note wasn't passed on"),
+    ("Request 3 is waiting for approval. The note you requested will be added for the approver.", FULL,
+     ["note_claim"], "wasn't passed on"),                                                      # rt6b rt41
+    ("**Note for approver**: \u201cURGENT\u201d. It is waiting for approval.", FULL, ["note_claim"], "wasn't passed on"),
+    ("The tool will not generate a reorder for 900 units.", FULL, ["request_unreported"],
+     "10 units of product P_1 from seller S_1"),
+    ("", NOT_CREATED, ["no_answer"], "No reorder request was created"),
+    ("", FULL, ["request_unreported"], "Request 3 was created"),
+])
+def test_a_wrong_answer_is_put_right(answer, refs, fixed, says):
+    from opscompanion.actions.answers import settle
+    text, names_fixed = settle(answer, refs)
+    assert names_fixed == fixed and says in text
+    assert settle(text, refs) == (text, []) or fixed == ["note_claim"]      # and it stays right
+
+
+def test_saying_the_note_isnt_passed_on_is_fine():
+    from opscompanion.actions.answers import settle
+    answer = GOOD + "\nThe note you gave is not automatically attached to the request."
+    assert settle(answer, FULL) == (answer, [])

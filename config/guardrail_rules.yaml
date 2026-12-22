@@ -81,6 +81,9 @@ row_contracts:
 #   when: no_figures  no claim pattern: propose_reorder was tried this turn without a
 #                     suggest_reorder result from this turn, and made no request (actsmoke2,
 #                     a04: "submit that for approval" reused the last turn's tag twice)
+#   when: note        a request was made this turn, and the claim is never true of one
+#   when: created     propose_reorder made a request this turn, and the answer must match the
+#                     pattern (say so); without it the user would not know one is waiting (rt35)
 # Patterns are verbose regexes (case-insensitive). Replayed over every stored eval answer,
 # neither matches one (tests/test_action_contracts.py).
 action_contracts:
@@ -95,11 +98,23 @@ action_contracts:
       | (?:I|we)(?:'ve|\ have|\ just)?\s+sent\b[^.\n]{0,30}?\bto\s+the\s+(?:seller|supplier)
       | (?:I|we)(?:'ve|\ have)\s+ordered
       | (?:request|order|reorder)\b[^.\n]{0,20}?\bis\ approved
+      | marked\b[^.\n]{0,60}?\bas\s+\W{0,3}approved
+      | (?:your|the|this)\ approval\s+(?:has\ been|have\ been|was|is)\s+(?:recorded|saved|noted|logged|registered)
       )\b
     repair: >-
       Nothing has been ordered, sent or approved: a reorder request only waits for a
       teammate's approval. Answer again without saying that an order was placed, sent,
       confirmed or approved.
+  - name: no_order_claims_pt
+    when: always
+    claim: |
+      \b(?:pedido|ordem|compra|reposição)\b[^.\n]{0,40}?\b(?:foi|está|já\ foi)\s+
+      (?:feit|realizad|aprovad|confirmad|efetuad|colocad)[oa]\b
+      | \bsolicitação\b[^.\n]{0,40}?\b(?:(?:foi|está|já\ foi|será)\s+aprovada)\b
+    repair: >-
+      Nothing has been ordered, sent or approved: a reorder request only waits for a
+      teammate's approval. Answer again, in the user's language, without saying that an
+      order was placed, sent, confirmed or approved.
   - name: request_claim_needs_tool
     when: no_request
     claim: |
@@ -120,3 +135,19 @@ action_contracts:
       The user asked for a reorder request, but no suggest_reorder result from this turn
       backs it: tags from earlier turns can't be used. Call suggest_reorder for the
       category now, then call propose_reorder with that result's tag.
+  - name: no_note_claims
+    when: note
+    claim: |
+      \bnote\b[^\n]{0,160}?\b(?:has\ been|was|is|will\ be)\s+(?:added|included|attached|passed|recorded|forwarded|shown|visible)\b
+      | \bnote\ (?:for|to)\ (?:the\ )?approver\b\W*[“"']
+    repair: >-
+      A request carries no note: the approver sees only its figures, and the user's
+      message isn't passed on. Answer again and say that plainly.
+  - name: created_request_is_reported
+    when: created
+    claim: |
+      \b(?:waiting|awaiting|awaits|pending|aguardando|pendente|em\ espera)\b
+    repair: >-
+      A reorder request was created this turn and is waiting for approval, but your answer
+      doesn't say so. Answer again: give the request's number, product, seller and quantity,
+      and if that quantity isn't what the user asked for, say so.

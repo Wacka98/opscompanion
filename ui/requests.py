@@ -182,7 +182,7 @@ def _card(r: store.Request, member: Member, now, draft: drafts.SavedDraft | None
         if r.status != "pending":
             st.caption(decision_line(r))
             if r.decision_note:
-                st.caption(f"Note: {r.decision_note}")
+                st.text(f"Note: {r.decision_note}")     # not Markdown: someone typed it
             if r.status == "approved":
                 _draft_section(r, member, draft)
             return

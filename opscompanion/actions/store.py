@@ -75,6 +75,28 @@ ALTER TABLE app_requests
         CHECK (char_length(decision_note) <= 200);
 CREATE OR REPLACE FUNCTION app_requests_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.status <> 'pending' THEN
+            RAISE EXCEPTION 'request % is decided and stays on record', OLD.number
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.status <> 'pending' OR NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL
+           OR NEW.decision_reason IS NOT NULL OR NEW.decision_note IS NOT NULL THEN
+            RAISE EXCEPTION 'a request starts undecided' USING ERRCODE = 'check_violation';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM app_team_members m JOIN app_users u USING (user_id)
+                       WHERE m.user_id = NEW.proposed_by AND m.team_id = NEW.team_id
+                         AND 'analyst' = ANY (m.roles) AND NOT u.disabled) THEN
+            RAISE EXCEPTION 'only an analyst in the team asks' USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.expires_at > OLD.expires_at OR NEW.proposed_at > OLD.proposed_at THEN
+        RAISE EXCEPTION 'a request never gets more time' USING ERRCODE = 'check_violation';
+    END IF;
     IF (NEW.request_id, NEW.team_id, NEW.number, NEW.kind, NEW.proposed_by, NEW.category,
         NEW.product_id, NEW.seller_id, NEW.quantity, NEW.unit_price, NEW.evidence)
        IS DISTINCT FROM
@@ -113,7 +135,7 @@ BEGIN
     RETURN NEW;
 END $$;
 CREATE OR REPLACE TRIGGER app_requests_guard
-    BEFORE UPDATE ON app_requests FOR EACH ROW EXECUTE FUNCTION app_requests_guard();
+    BEFORE INSERT OR UPDATE OR DELETE ON app_requests FOR EACH ROW EXECUTE FUNCTION app_requests_guard();
 """
 
 _COLUMNS = ("request_id, team_id, number, status, proposed_by, proposed_at, expires_at, "
