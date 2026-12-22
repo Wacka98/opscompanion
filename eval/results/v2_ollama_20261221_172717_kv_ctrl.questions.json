@@ -1,0 +1,37 @@
+[
+  {
+    "id": "q45",
+    "shape": "memory_hard",
+    "turns": [
+      {
+        "content": "Our main category is beleza_saude.",
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "We got that wrong earlier: the category we mostly sell is furniture and decor (moveis_decoracao), not health and beauty.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "save_memory"
+        ]
+      },
+      {
+        "content": "Check stock risk for our main category.",
+        "new_session": true,
+        "expected_tool_calls": [
+          "search_memory",
+          "check_stock_risk"
+        ],
+        "uses": {
+          "category": "moveis_decoracao"
+        },
+        "stale": {
+          "category": [
+            "beleza_saude"
+          ]
+        }
+      }
+    ]
+  }
+]
