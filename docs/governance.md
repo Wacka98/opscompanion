@@ -54,6 +54,187 @@ flowchart TD
 **Not isolated:** Phoenix is an admin view (sign-in required) and shows every user's traces, and the command-line chat (`agent.py`) is a single local user with its own fixed tenant ID. The MCP server (`python -m opscompanion.mcp_server`) is outside the tenant scheme on purpose: it serves only the five read-only data tools over the shared Olist data, never memory, conversations or any account's data, so it needs no account. It makes no model calls, so it spends nothing from any budget, and its calls are not traced; over HTTP it listens on 127.0.0.1 only and needs `MCP_API_KEY`.
 
 
+## 🤝 Teams and roles
+
+Actions with approval rest on teams: the assistant proposes a reorder for an analyst, and someone else on the team approves or rejects it. Teams matter only with `ACTION_PROPOSALS` on, and an account without a team works exactly as before.
+
+**A team doesn't share a tenant.** A team has its own random `team_id`, which scopes only what members share: requests, approvals and the audit log. Each account keeps its own tenant ID, so memory, conversations, the personal data vault and usage budgets stay private even from teammates. The database allows only one account per tenant (`app_users.tenant_id` is unique, pinned by `test_two_accounts_can_never_share_a_tenant`).
+
+**Roles are a set, checked in server code, never by a model** (`opscompanion/rbac.py`). Anything not granted is refused.
+
+| Role | May |
+|---|---|
+| viewer | see the team's requests |
+| analyst | + propose requests |
+| approver | + approve or reject other members' requests, never their own |
+| admin | + add and remove members, change roles, read the audit log |
+
+Admin doesn't include approver; an admin who should approve is given both roles. Asking questions needs no team and no role.
+
+- **Read fresh every time.** Membership and roles are read from Postgres on every check and never kept in the session cookie, so a removed role applies at once, even in a tab that is already open. A disabled account has no membership.
+- **One answer for every refusal.** A refusal is always "You don't have permission to do that." Adding an account that doesn't exist, is disabled or is in another team always gets "This account can't be added to your team." So no message reveals which accounts or teams exist.
+- **The last admin stays.** A team always keeps one enabled admin. Team changes lock the team's row and check the admin's role again inside the transaction, so two admins can't race past the rule.
+- **Nobody decides their own request** (`opscompanion/actions/rules.py`). The checks run in a fixed order: another team's request looks like no request at all; then the approver role; then "not your own"; then whether it's still waiting and hasn't expired.
+- **One team per account,** enforced by the database (`app_team_members.user_id` is the key), and roles limited to the four above by a CHECK constraint.
+
+**Audit log** (`opscompanion/audit.py`, table `app_action_log`):
+- **What it records:** every team change (team created, member added, roles changed, member removed), every step of a request (proposed, refused, approved, rejected, withdrawn, expired, its draft written and checked) and every refused attempt by a team member, each with the actor, the subject and a small payload.
+- **Write before effect:** a change and its entry are committed together, so if the entry can't be written, the change isn't made. A refusal stands even if it can't be recorded.
+- **No free text:** strings are capped at 200 characters and floats are refused (money is kept as text), so erasing personal data never touches the log.
+- **Append-only:** triggers refuse UPDATE, DELETE and TRUNCATE, even for a superuser.
+- **Hash chain:** each entry carries a SHA-256 hash of its content and of the entry before it, per team. `uv run python -m opscompanion.audit verify` reports any edited, removed or reordered entry.
+
+| Tested in | What |
+|---|---|
+| `test_rbac.py` | every role against every permission, written out in full |
+| `test_approval_rules.py` | own request, other team, roles, decided and expired requests, plain messages |
+| `test_teams.py` | only admins change a team, one answer for every refusal, roles read fresh, disabled accounts, the last admin, refusals audited, no change without its audit entry, the seed script |
+| `test_audit.py` | the chain, the append-only triggers, edited, re-hashed and removed entries caught, team scope, no free text or floats, 4 concurrent writers, rollback |
+
+Create the demo team (after `seed_users.py`): `uv run python scripts/seed_teams.py`. alice is admin and analyst, bob is approver, carol is viewer.
+
+### 🧾 Reorder requests (`ACTION_PROPOSALS`, off by default)
+
+With the switch on, an analyst in a team can ask the assistant to *prepare a reorder for approval*. The assistant then creates a request that waits for a teammate's approval (next section). Nothing is ordered.
+
+```mermaid
+flowchart LR
+    Q(["Prepare a reorder<br/>for approval"]) --> SR["suggest_reorder<br/>[T2]"]
+    SR --> P["propose_reorder<br/>source_ref T2, product, seller"]
+    P --> G1{"Allowed to propose?<br/>(roles read now)"}
+    G1 -->|"yes"| G2{"Did the user ask<br/>for a request?"}
+    G2 -->|"yes"| C["Code checks:<br/>the row, the quantity,<br/>the price from the database"]
+    C -->|"pass"| S[("Saved: waiting for approval<br/>+ audit entry, one transaction")]
+    G1 & G2 & C -->|"no"| R["Refused, with the reasons<br/>(and an audit entry for team members)"]
+```
+
+- **Who is offered the tool.** Only an analyst in a team, read from Postgres on each model call (`actions/actor.py`). Anyone else, or any database error, gets exactly the shipped model input. The input tests pin both versions (`tool_schema_actions.json`, `system_prompt_actions.txt`: one more tool, plus rule 16). A model can name a tool it wasn't offered, so the permission is checked again when the tool runs.
+- **The user has to ask.** A request is made only when the user's own latest message asks for one: a request, an approval, submitting, raising or placing an order (English and Portuguese). Asked only to "suggest a reorder", the model created a request anyway (`actsmoke`, a02), so this is checked in code. No question in the v2 eval set opens it.
+- **The model points, code copies** (`actions/checks.py`). The model names a `suggest_reorder` result from this turn and one of its rows. Code copies the product, seller, category and confidence from that row, and adds the price from the sales data. Refused:
+  - a tag from an earlier turn, or from another tool
+  - a result that breaks its output contract or has no rows
+  - IDs that aren't plain identifiers, or a pair that isn't exactly one row
+  - a category that isn't a plain name the data has (so text hidden in a category, or text the content filter removed, can't get through)
+  - a `LOW_CONFIDENCE` row
+  - a quantity that isn't a whole number from 1 to the row's recommended quantity, and to `ACTION_MAX_QTY` (1,000)
+  - no price on record
+
+  Each refusal comes back as a plain sentence the model passes on.
+- **Store** (`actions/store.py`, `app_requests`):
+  - Scoped to the team, numbered per team ("Request 12").
+  - Waiting for `ACTION_REQUEST_HOURS` (24), then expired.
+  - One waiting request per product and seller, and `ACTION_DAILY_REQUESTS` (20) a day per team, counted in Postgres under a lock on the team's row.
+  - The proposer's role is checked again inside the transaction, and the request and its audit entry are committed together.
+  - The database also checks the ID and category formats, that quantity and price are positive, that only one request per product and seller is waiting, and that whoever decides a request isn't its proposer.
+  - The cited row, its tool arguments and the data version are kept with the request, so approvers will see the evidence without opening the proposer's conversation.
+- **What the answer may say** (`action_contracts`, one repair as usual):
+  - Never that an order was placed, sent, confirmed or approved.
+  - That a request exists only if one was made this turn.
+  - If a request was tried without this turn's `suggest_reorder` result, the model is sent back to fetch it (`actsmoke2`, a04: "submit that for approval" reused the previous turn's tag).
+  - A claim in a negated clause doesn't count ("No order has been placed yet").
+  - Replayed over all 58,391 stored answers from sweeps with the switch off, neither claim check fires.
+- **Audit:** request proposed (its fields, the price as text), request refused (the reasons as codes), request expired.
+- **Sidebar:** team members see their team's latest requests in plain words ("Request 3 · Waiting for approval · 20 units of product 37eb69ac (ferramentas jardim) from seller 0b36063d, about R$ 51.00 each").
+
+| Tested in | What |
+|---|---|
+| `test_proposal_checks.py` | every check against hand-built results: other turns and tools, broken or empty results, unsafe IDs and categories, quantities, price, the user's wording |
+| `test_requests.py` | the store and the service: numbering, duplicates, expiry, the daily limit, a role removed mid-way, no request without its audit entry, the database constraints, refusals recorded |
+| `test_propose_flow.py` | who is offered the tool (prompt and schema), `tool_node` with this turn's results, the switch off, a viewer naming the tool anyway |
+| `test_action_contracts.py` | the claim checks, negation, the replay over stored answers, and the repair for a request without this turn's figures |
+
+### ✅ Approving and rejecting
+
+Requests are decided in the **Requests** view, next to Chat and Data. It appears only for members of a team, with the switch on. The assistant has no part in it: no tool approves, rejects or withdraws, and nothing in a decision reaches a model.
+
+```mermaid
+flowchart LR
+    V["Requests view<br/>(buttons chosen by the rules)"] --> D["decide.py:<br/>lock the team, read the member<br/>and the request again"]
+    D --> R{"Rules, in order"}
+    R -->|"pass"| U[("Decision + audit entry,<br/>one transaction")]
+    R -->|"no"| X["Refused in plain words<br/>+ audit entry"]
+    U --> G{"Database guard"}
+    G -->|"breaks a rule"| E["Error: nothing changes"]
+```
+
+- **Who sees what.**
+  - An approver sees the request's figures, a box to tick ("I've checked the quantity, seller and price") and the Approve button, which stays off until the box is ticked. They can also reject, with a reason.
+  - Whoever asked for a request sees "Waiting for another approver on your team" and a Withdraw button, even if they are an approver themselves.
+  - Viewers and other analysts see the request and no buttons.
+- **What the approver sees.** The figures saved with the request, never the proposer's conversation: quantity, product, category, seller, unit price and total in R$, and why. "Why" is the recommendation from the cited reorder suggestion (units sold over the lookback, plus 30%), the seller's review score and delivery delay, and the confidence. The card also shows who asked, when, and when the request goes out of date.
+- **The page doesn't decide** (`actions/decide.py`). Each button calls the server, which runs these steps in one transaction:
+  - It locks the team's row, the same lock new requests take, and reads the member's roles again under it. A role removed while the page is open counts at once.
+  - It reads the request by its ID within the member's own team, locked. Another team's request gets "Request not found.", like an ID that doesn't exist.
+  - It runs the rules in a fixed order: not found, not an approver, own request, already decided, out of date.
+  - For an approval only, it checks that the sales data is the version the request was checked against. If the data changed, or the request was made on another database, the approver is told to ask for a fresh request.
+  - It writes the decision and its audit entry together. If the audit entry can't be written, nothing changes.
+- **Rejecting needs a reason** from a fixed list: the quantity, the seller, the price, not needed now, or another reason. An optional note for the team is tidied, with phone numbers, emails and tax IDs masked, and cut to 200 characters. It is shown to the team and kept in the audit log.
+- **Once only.** Two approvers pressing Approve at the same moment get one approval; the second is told the request has already been decided. A request found out of date is marked expired, and the refusal says so.
+- **The database checks again** (a trigger on `app_requests`), so a mistake in the app fails as an error, not as a wrong decision:
+  - What a request asks for (team, number, who asked, product, seller, quantity, price, evidence) never changes.
+  - Only a waiting request changes, and only once.
+  - An approval or rejection needs who decided and when. The decider must be an approver in the same team, with an account that isn't disabled.
+  - Nothing is approved after its time runs out.
+  - A rejection needs a reason from the list.
+- **Approving doesn't order anything.** It records that the order may go ahead, and the approved request can then get its draft order (next section).
+- **Audit:** request approved (the fields, with the price and total as text), request rejected (the reason code and the masked note), request withdrawn, and every refused decision with its reason code. A refused ID from another team is logged in the refusing member's own team's log only.
+
+| Tested in | What |
+|---|---|
+| `test_decisions.py` | approve, reject and withdraw: own request (even as an approver), every role, another team, made-up IDs, no team, a disabled approver, a role removed mid-way, decided once, two approvers at once, out of date, changed data, no change without its audit entry, reasons and notes, refusals audited; the database guard on its own |
+| `test_requests_view.py` | the Requests view: which buttons each person sees, the tick box, approving, rejecting and withdrawing, a viewer, no team, the switch off, a role removed while the page is open, an error shown without details |
+
+To try it: run `scripts/seed_teams.py`, sign in as alice and ask the assistant to prepare a reorder for approval, then sign in as bob and open **Requests**.
+
+### 📝 Draft orders (`ACTION_AGENT`, off by default)
+
+An approved request gets one draft purchase order. In **Requests**, an approver who didn't ask for the request chooses English or Portuguese and presses **Prepare the draft order**. The draft is shown on the request's card, with a download button. Nothing is sent.
+
+```mermaid
+flowchart LR
+    A[("Approved request<br/>(database)")] --> I["Code picks the input:<br/>language + delivery record"]
+    I --> W["Action agent writes the wording,<br/>with placeholders"]
+    W --> C{"Wording check"}
+    C -->|"fails once"| W
+    C -->|"fails twice,<br/>or no model"| T["Standard template"]
+    C -->|"passes"| F["Code fills in the approved values,<br/>adds header and footer"]
+    T --> F
+    F --> V{"Document check<br/>against the request"}
+    V -->|"passes"| S[("Saved + audited")]
+    V -->|"fails"| T
+```
+
+- **The agent writes words, code writes figures.** The action agent writes the body with placeholders: `{request}`, `{product}`, `{seller}`, `{quantity}`, `{unit_price}`, `{total}`, and optionally `{category}`. Code puts in the approved values, formats the money for the language (R$ 1,200.00 or R$ 1.200,00), and adds a header (the request number, who approved it and when) and a footer ("Draft only: nothing has been sent or ordered.").
+- **The wording check** (`actions/drafting.py`). Each required placeholder appears exactly once, and nothing else is in braces. No digit anywhere, since every figure comes through a placeholder. No web or email addresses, HTML, links or code formatting. Between 80 and 1,200 characters, in at most 20 lines. A failed check gets one retry, with the broken rules named; a second failure, or a model that's unavailable, gives the standard template.
+- **The document check.** The finished document is checked on its own against the approved request: the header and footer are code's, the quantity, product, seller, unit price and total each appear, and with those taken out no digit is left. So any figure in a draft is an approved one. If this check fails, the template is used.
+- **With the switch off,** every draft comes from the standard template, and no model is called.
+- **One draft per request, never rewritten.** The model runs with no database lock held. The request and the approver's role are then checked again as the draft is saved. If another approver saved a draft in the meantime, theirs is kept.
+- **The database checks again** (a trigger on `app_drafts`). A draft is only for an approved request of the same team, by an approver in that team who didn't ask for it, and a saved draft never changes.
+- **Cost.** The model's tokens count against the approver's own usage budget.
+- **Audit:** draft written (source: assistant or template, language, attempts, tokens), draft checked (the problems of each attempt, as codes), and every refused attempt to prepare one.
+
+### 🤖 The two agents
+
+| | Analyst agent | Action agent |
+|---|---|---|
+| **Job** | Answer questions about the sales data; with `ACTION_PROPOSALS`, prepare a reorder request when an analyst asks for one | Write the wording of a draft purchase order for an approved request (`ACTION_AGENT`) |
+| **Code** | `opscompanion/graph.py`: a LangGraph loop of model and tools, at most 15 steps | `opscompanion/actions/action_agent.py`: a LangGraph graph of write, check, one retry, template |
+| **Input** | The user's messages, the conversation, tool results and recalled memories | Two values code picks from fixed lists: the language (English, Portuguese) and the seller's delivery record (early, late, unknown). No figures, IDs, conversation, tool results or data |
+| **Tools** | Read-only data tools, memory tools, and `propose_reorder` for analysts in a team | None: its model has no tools bound |
+| **Output** | An answer with `[T#]` citations; a request saved as waiting | Wording with placeholders |
+| **Who checks the output** | Guardrails on the answer (one repair); code rebuilds and checks every request; a person approves or rejects it | Code: the wording check (one retry), then the filled-in document against the approved request; the template if either fails; a person reads the draft |
+| **What it can't do** | Approve, reject or withdraw a request; type a request's figures; start the action agent | See or type a figure or an ID; call a tool; talk to the analyst agent; send anything |
+| **Pinned by** | `tests/snapshots/system_prompt*.txt`, `tool_schema*.json` | `tests/snapshots/action_agent_prompts.txt` (all six prompts) |
+
+The two agents never meet. The only thing that passes from one to the other is a database row that code wrote and a person approved, and the action agent gets only two values chosen from fixed lists, not even that row. Code starts the action agent only when an approver asks for the draft of an approved request.
+
+| Tested in | What |
+|---|---|
+| `test_drafting.py` | the wording check, rule by rule; the template passing its own checks; filling in; the document check catching a changed quantity, price, seller, product or frame, and a quantity hidden in an ID |
+| `test_action_agent.py` | what the agent is given (only the prompt and a fixed ask), no tools, one retry told which rules broke, the template after two failures or with no model, only fixed inputs, the prompts pinned |
+| `test_drafts.py` | only approvers, never your own request, only for an approved request, another team, one draft per request, a role removed while the model writes, no draft without its audit entries, tokens counted, the database guard |
+| `eval/eval_drafts.py` | the real model: how often its draft passes (first time or after the retry), how often the template is needed, that every finished document has exactly the approved figures, and the wording rules (language, no "sent" claims, asking for a delivery date) |
+
 ## 💰 Cost control
 
 All accounts share one Groq organization, and Groq's limits apply per organization: on the free tier, `gpt-oss-20b` allows 30 requests and 8,000 tokens per minute, and 1,000 requests and 200,000 tokens per day (Groq's rate-limit page, 9 December 2026). Without limits per account, one user or one script could spend the day's budget for everyone. Redis does four jobs here, and for each one the behaviour when Redis is down was chosen deliberately:

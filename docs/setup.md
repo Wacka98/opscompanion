@@ -36,9 +36,10 @@ cp .env.example .env            # set GROQ_API_KEY, POSTGRES_PASSWORD, DATABASE_
 # build data/olist.db first (see "Get the data"), then:
 docker compose up -d --build
 docker compose exec opscompanion python scripts/seed_users.py   # demo accounts
+docker compose exec opscompanion python scripts/seed_teams.py   # optional: the demo team
 ```
 
-The seed script creates the demo accounts `alice`, `bob` and `carol` and prints each password once (or takes it from `DEMO_PASSWORD_<USER>` in `.env`). Sign in with one of them.
+The seed script creates the demo accounts `alice`, `bob` and `carol` and prints each password once (or takes it from `DEMO_PASSWORD_<USER>` in `.env`). Sign in with one of them. The optional team script puts them in one team (alice admin and analyst, bob approver, carol viewer; see [Teams and roles](governance.md#-teams-and-roles)); each keeps their own memory and conversations.
 
 - App: http://localhost:8501
 - Traces: http://localhost:6006 (stored in the `phoenix_storage` volume). Sign in as `admin@localhost` with the password `admin`; Phoenix asks for a new one at the first sign-in, so do that right after the first start.
@@ -81,6 +82,7 @@ docker compose up -d qdrant phoenix postgres redis
 
 # 4. Create the demo accounts (wait until Postgres shows as healthy in docker compose ps)
 uv run python scripts/seed_users.py
+uv run python scripts/seed_teams.py   # optional: the demo team
 
 # 5. Build the database (see "Get the data"), then run
 uv run streamlit run server.py

@@ -240,6 +240,20 @@ flowchart LR
 | `numfix` | `base21` + `NUMBER_REPAIR`, run straight after | 0.992 / 1.000 | q45 off 4/5; q38 off 4/5 (the same run and turn as `base21`, a missed fact, not a table figure) | table figures found in no tool result fell from 10 answers to 3 (the three the one repair didn't fix: RS still 12.8 in two, invented PR and SC rows in one); one answer left an RS cell blank. Input tokens −0.0% / −1.0%. Judged: faithfulness 0.97 / 0.93. **On by default** |
 | `base22` | shipped defaults, 21 Dec | 0.967 / 0.996 | q45 off 0/5 (the category name); q16 off 2/5 (drift: passed 5/5 in `base21` and `kvals`); q38 on 4/5 (an empty answer) | baseline for `kvals`; table figures found in no tool result in 5 of 1,309 answers |
 | `kvals` | `base22` + `MEMORY_KEY_VALUES`, run straight after | 1.000 / 0.984 | thinking off: none, q45 5/5. Thinking on: q13 1 run (step limit hit; q13 never sees a saved setting, so drift); q38 3 runs, each an empty answer, the failure `base22` had (one of them on input identical to `base22`'s) | judge skipped by the rule (thinking on below baseline), then run by hand once a q38 check (thinking on, 5 runs each way, back to back) showed empty answers at the same rate with the switch off and on (1 of 5 each; the note first appears at turn 15, after the failing turn 10); table figures found in no tool result in 6 of 1,306 answers |
+| `base22b` | shipped defaults, 22 Dec | 1.000 / 0.996 | q38 on 4/5 (turn 13 didn't call the supplier tool) | baseline for `actions2` |
+| `actions2` | `base22b` + `ACTION_PROPOSALS`, asked as an analyst in a team, 22 Dec | 1.000 / 1.000 | none | 0 requests created and 0 order claims in 1,310 turns, where nobody asked for a request; input tokens per run 13% higher (20,285 against 18,026), mostly the extra tool and its rules. A first try (`actions`) was cut off by a Postgres crash and isn't used. Not judged |
+| `actq` | the six action questions (`EVAL_QUESTIONS=actions`), 23 Dec | 1.000 / 1.000 | none | 60 of 60 runs: a request exactly when one was asked for |
+
+### Draft orders (23 December)
+
+`eval/eval_drafts.py` has the action agent write drafts on the real model: two languages × three delivery records × 5 runs. Each draft is filled in for four approved requests and checked against them.
+
+| Run | The agent's draft used | Needed the retry | Standard template | Figures exact | Misworded |
+|---|---|---|---|---|---|
+| `drafts` | 30/30 | 15 (all Portuguese) | 0 | 30/30 | 10 |
+| `drafts2` (prompt says the seller is who the draft is written to, and no sign-off) | 30/30 | 8 | 0 | 30/30 | 0 |
+
+Misworded means the draft said the goods go to the supplier, or ended with the bare request number like a signature. That was found by reading the drafts, and the check for it was written afterwards, so it only catches those two faults. The runs of one case are nearly identical, so 30 drafts are closer to six samples than thirty.
 
 ### Previous eval
 
