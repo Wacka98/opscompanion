@@ -42,7 +42,7 @@ def search_memory(query_text: str) -> str:
     dates = _memory_store.created_at_for(hits)
     hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
     from opscompanion.memory_store import format_recency
-    return "Relevant memories (newest first):\n" + format_recency(hits, dates)
+    return "Relevant memories (newest first):\n" + format_recency(hits, dates, enabled("MEMORY_KEY_VALUES"))
 
 
 @tool

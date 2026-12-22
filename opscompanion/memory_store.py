@@ -253,9 +253,24 @@ class MemoryStore:
                 return out
 
 
-def format_recency(hits: list[str], dates: dict[str, str]) -> str:
-    """Render hits (already newest first) as '- [YYYY-MM-DD HH:MM:SS UTC] text' lines."""
-    return "\n".join(f"- [{dates.get(h, '')[:19].replace('T', ' ')} UTC] {h}" for h in hits)
+def key_values_note(text: str) -> str:
+    """MEMORY_KEY_VALUES: the settings a fact states, as the exact values the tools take
+    (' (saved setting: main category = moveis_decoracao)'), or '' for an ordinary note.
+    Worked out from the text by memory_keys, so facts saved earlier get it too. q45: the
+    fact "main category is furniture and decor (moveis_decoracao)" sent the English words
+    to the stock tool, which found no data."""
+    from opscompanion.memory_keys import fact_keys
+    keys = fact_keys(text)
+    if not keys:
+        return ""
+    return " (saved setting: " + "; ".join(f"{k} = {v}" for k, v in keys.items()) + ")"
+
+
+def format_recency(hits: list[str], dates: dict[str, str], key_values: bool = False) -> str:
+    """Render hits (already newest first) as '- [YYYY-MM-DD HH:MM:SS UTC] text' lines;
+    with key_values, each fact that states a setting ends with its value."""
+    return "\n".join(f"- [{dates.get(h, '')[:19].replace('T', ' ')} UTC] {h}"
+                     + (key_values_note(h) if key_values else "") for h in hits)
 
 
 # REFERENCE_QUERY: "my team's region", "our main category". Embedding the whole question

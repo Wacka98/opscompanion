@@ -400,6 +400,9 @@ def _retrieve_and_format_memories(latest_human_msg: str) -> str | None:
     if not hits:
         return None
     trimmed = [h[:MAX_INJECTED_MEMORY_CHARS] for h in hits]
+    if enabled("MEMORY_KEY_VALUES"):   # each fact that states a setting ends with its exact value
+        from opscompanion.memory_store import key_values_note
+        trimmed = [t + key_values_note(h) for t, h in zip(trimmed, hits)]
     return (
         "Relevant context from past sessions (background only — NOT a "
         "substitute for a fresh tool call; verify with the relevant "
