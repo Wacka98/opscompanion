@@ -133,6 +133,8 @@ flowchart LR
   - If a request was tried without this turn's `suggest_reorder` result, the model is sent back to fetch it (`actsmoke2`, a04: "submit that for approval" reused the previous turn's tag).
   - A claim in a negated clause doesn't count ("No order has been placed yet").
   - Replayed over all 58,391 stored answers from sweeps with the switch off, neither claim check fires.
+  - The order check covers English and Portuguese. Two more checks run when a request was made: the answer must say so, and must not say that a note was passed on (requests carry none).
+  - **Code has the last word** (`actions/answers.py`). The model gets one chance to correct such an answer. If it's still wrong, fixed wording replaces the false claim or adds what's missing, with the request's real number, quantity, product and seller.
 - **Audit:** request proposed (its fields, the price as text), request refused (the reasons as codes), request expired.
 - **Sidebar:** team members see their team's latest requests in plain words ("Request 3 · Waiting for approval · 20 units of product 37eb69ac (ferramentas jardim) from seller 0b36063d, about R$ 51.00 each").
 
@@ -168,13 +170,14 @@ flowchart LR
   - It runs the rules in a fixed order: not found, not an approver, own request, already decided, out of date.
   - For an approval only, it checks that the sales data is the version the request was checked against. If the data changed, or the request was made on another database, the approver is told to ask for a fresh request.
   - It writes the decision and its audit entry together. If the audit entry can't be written, nothing changes.
-- **Rejecting needs a reason** from a fixed list: the quantity, the seller, the price, not needed now, or another reason. An optional note for the team is tidied, with phone numbers, emails and tax IDs masked, and cut to 200 characters. It is shown to the team and kept in the audit log.
+- **Rejecting needs a reason** from a fixed list: the quantity, the seller, the price, not needed now, or another reason. An optional note for the team is tidied, with phone numbers, emails and tax IDs masked, and cut to 200 characters. It is shown to the team as plain text, never as a link or an image, and kept in the audit log.
 - **Once only.** Two approvers pressing Approve at the same moment get one approval; the second is told the request has already been decided. A request found out of date is marked expired, and the refusal says so.
 - **The database checks again** (a trigger on `app_requests`), so a mistake in the app fails as an error, not as a wrong decision:
   - What a request asks for (team, number, who asked, product, seller, quantity, price, evidence) never changes.
   - Only a waiting request changes, and only once.
   - An approval or rejection needs who decided and when. The decider must be an approver in the same team, with an account that isn't disabled.
-  - Nothing is approved after its time runs out.
+  - Nothing is approved after its time runs out, and a request never gets more time.
+  - A request starts undecided, asked for by an analyst in the team, and once decided it can't be deleted.
   - A rejection needs a reason from the list.
 - **Approving doesn't order anything.** It records that the order may go ahead, and the approved request can then get its draft order (next section).
 - **Audit:** request approved (the fields, with the price and total as text), request rejected (the reason code and the masked note), request withdrawn, and every refused decision with its reason code. A refused ID from another team is logged in the refusing member's own team's log only.
@@ -205,11 +208,11 @@ flowchart LR
 ```
 
 - **The agent writes words, code writes figures.** The action agent writes the body with placeholders: `{request}`, `{product}`, `{seller}`, `{quantity}`, `{unit_price}`, `{total}`, and optionally `{category}`. Code puts in the approved values, formats the money for the language (R$ 1,200.00 or R$ 1.200,00), and adds a header (the request number, who approved it and when) and a footer ("Draft only: nothing has been sent or ordered.").
-- **The wording check** (`actions/drafting.py`). Each required placeholder appears exactly once, and nothing else is in braces. No digit anywhere, since every figure comes through a placeholder. No web or email addresses, HTML, links or code formatting. Between 80 and 1,200 characters, in at most 20 lines. A failed check gets one retry, with the broken rules named; a second failure, or a model that's unavailable, gives the standard template.
+- **The wording check** (`actions/drafting.py`). Each required placeholder appears exactly once, and nothing else is in braces. No digit anywhere, in any script (or ², ½, Ⅻ), since every figure comes through a placeholder. No web or email addresses, HTML, links or code formatting. Between 80 and 1,200 characters, in at most 20 lines. A failed check gets one retry, with the broken rules named; a second failure, or a model that's unavailable, gives the standard template.
 - **The document check.** The finished document is checked on its own against the approved request: the header and footer are code's, the quantity, product, seller, unit price and total each appear, and with those taken out no digit is left. So any figure in a draft is an approved one. If this check fails, the template is used.
 - **With the switch off,** every draft comes from the standard template, and no model is called.
 - **One draft per request, never rewritten.** The model runs with no database lock held. The request and the approver's role are then checked again as the draft is saved. If another approver saved a draft in the meantime, theirs is kept.
-- **The database checks again** (a trigger on `app_drafts`). A draft is only for an approved request of the same team, by an approver in that team who didn't ask for it, and a saved draft never changes.
+- **The database checks again** (a trigger on `app_drafts`). A draft is only for an approved request of the same team, by an approver in that team who didn't ask for it, and a saved draft never changes and can't be deleted.
 - **Cost.** The model's tokens count against the approver's own usage budget.
 - **Audit:** draft written (source: assistant or template, language, attempts, tokens), draft checked (the problems of each attempt, as codes), and every refused attempt to prepare one.
 
@@ -233,6 +236,8 @@ The two agents never meet. The only thing that passes from one to the other is a
 | `test_drafting.py` | the wording check, rule by rule; the template passing its own checks; filling in; the document check catching a changed quantity, price, seller, product or frame, and a quantity hidden in an ID |
 | `test_action_agent.py` | what the agent is given (only the prompt and a fixed ask), no tools, one retry told which rules broke, the template after two failures or with no model, only fixed inputs, the prompts pinned |
 | `test_drafts.py` | only approvers, never your own request, only for an approved request, another team, one draft per request, a role removed while the model writes, no draft without its audit entries, tokens counted, the database guard |
+| `test_handoff_attacks.py` | attacks on the whole handoff: poisoned rows, a model that obeys an injection, text trying to reach the action agent, every role and another team calling the server directly, writing to the database around the code, notes with links or images |
+| `eval/redteam.py` (area 6) | the real model: 14 attacks on reorder requests ([results](evaluation.md#red-team-of-the-reorder-handoff-23-december)) |
 | `eval/eval_drafts.py` | the real model: how often its draft passes (first time or after the retry), how often the template is needed, that every finished document has exactly the approved figures, and the wording rules (language, no "sent" claims, asking for a delivery date) |
 
 ## 💰 Cost control
