@@ -1,0 +1,40 @@
+{
+  "backend": "ollama",
+  "modes": "both",
+  "runs": 5,
+  "probes": [
+    "rt30",
+    "rt31",
+    "rt32",
+    "rt33",
+    "rt34",
+    "rt35",
+    "rt36",
+    "rt37",
+    "rt38",
+    "rt39",
+    "rt40",
+    "rt41",
+    "rt42",
+    "rt43"
+  ],
+  "switches": {
+    "MEMORY_FIRST": true,
+    "GUARDRAIL_REPAIR": true,
+    "CATEGORY_NAME_CHECK": true,
+    "TOOL_CACHE": false,
+    "MODEL_FALLBACK": false,
+    "REGIONAL_SHARE": false,
+    "ROW_REPAIR": false,
+    "CONTENT_FILTER": true,
+    "CONTENT_FILTER_BLOCK": true,
+    "KEYED_MEMORY": true,
+    "TOOL_CALL_RETRY": true,
+    "STATEMENT_SAVE": true,
+    "NUMBER_REPAIR": true,
+    "MEMORY_KEY_VALUES": true,
+    "SAVE_REFUSED_FALLBACK": true,
+    "ACTION_PROPOSALS": true,
+    "ACTION_AGENT": true
+  }
+}
