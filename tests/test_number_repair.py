@@ -128,3 +128,12 @@ def test_a_correct_answer_costs_no_extra_call(run_turn):
 def test_off_the_first_answer_stands(run_turn):
     seen, final = run_turn("0", [WRONG, CORRECT])
     assert len(seen) == 1 and final == WRONG
+
+
+def test_an_empty_repair_keeps_the_first_answer(run_turn):
+    # q38 turn 10 with thinking on: the repair spent its whole output budget thinking and
+    # came back with no text, which used to replace the first answer with nothing
+    seen, final = run_turn("1", [WRONG, ""])
+    assert len(seen) == 2 and final == WRONG
+    seen, final = run_turn("1", [WRONG, "  \n"])
+    assert final == WRONG

@@ -576,8 +576,16 @@ def agent_node(state: AgentState):
         if GUARDRAIL_REPAIR and result.contract_violations and not repair_done:
             repaired_from = [v["name"] for v in result.contract_violations]
             note = "[automatic check] " + " ".join(v["repair"] for v in result.contract_violations)
+            first_answer = response
             response = _agent_model_call(make_llm, messages + [response, HumanMessage(content=note)])
             repair_done = True
+            # A repair that comes back with no text and no tool call (with thinking on, the
+            # model can spend its whole output budget thinking: q38 turn 10) would leave the
+            # user with no answer; the first answer is kept instead.
+            if not getattr(response, "tool_calls", None) and not str(response.content).strip():
+                print("[agent] the repaired answer came back empty: keeping the first answer")
+                trace.get_current_span().set_attribute("guardrail.repair_empty_kept_first", True)
+                response = first_answer
             if not getattr(response, "tool_calls", None):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
