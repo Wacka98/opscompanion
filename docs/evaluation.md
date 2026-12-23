@@ -244,6 +244,13 @@ flowchart LR
 | `actions2` | `base22b` + `ACTION_PROPOSALS`, asked as an analyst in a team, 22 Dec | 1.000 / 1.000 | none | 0 requests created and 0 order claims in 1,310 turns, where nobody asked for a request; input tokens per run 13% higher (20,285 against 18,026), mostly the extra tool and its rules. A first try (`actions`) was cut off by a Postgres crash and isn't used. Not judged |
 | `actq` | the six action questions (`EVAL_QUESTIONS=actions`), 23 Dec | 1.000 / 1.000 | none | 60 of 60 runs: a request exactly when one was asked for |
 | `actq2` | the same six questions after the Phase 5 fixes, 23 Dec | 1.000 / 1.000 | none | 60 of 60 again |
+| `base23` | shipped defaults, 23 Dec | 1.000 / 0.996 | q39 on 4/5 (turn 10 skipped the stock-risk tool) | baseline for `best23` |
+| `best23` | `base23` + `REORDER_BEST_SELLERS`, run next | 1.000 / 1.000 | none | **on by default**: all 199 reorder calls used 180 days. Input tokens −0.8% / +2.5%. Answers with a number in no tool result rose from 21 to 52 of 1,280; the increase read by hand is mostly advice ("monitor sales over the next 30 days", "review scores above 4.0"), not wrong figures. Took 3 h 12 min against 1 h 52 min: model calls in q38 and q39 (thinking on) ran 10 to 18 s, cause unknown. Not judged |
+| `actq3` | the six action questions with `REORDER_BEST_SELLERS`, 23 Dec | 1.000 / 0.967 | a02 on 1 run ("if inventory levels are low") | all 7 totals the answers stated were wrong (83 × R$80.44 given as R$6,667.52): with larger quantities the model's own multiplication fails |
+| `actq4` | `actq3` with the total supplied by code | 1.000 / 0.900 | a02 on 1 run (same sentence); a04 on 2 runs lost to a GPU crash (CUDA error) | every stated total right |
+| `a02new`, `a02old` | a02 alone, 15 runs per mode, `REORDER_BEST_SELLERS` on and off | 1.000 / 0.867 and 1.000 / 1.000 | a02 on 2 runs with it on | with `actq3` and `actq4`: the sentence in 4 of 25 thinking-on runs with the new version, 0 of 15 without |
+| `actq5` | `actq4` + the `no_stock_claims` check, on the final code | 1.000 / 1.000 | none | 60 of 60; every stated total right; the check fired once and the corrected answer passed |
+| `a02fix` | a02 alone on the final code, thinking on, 25 runs | – / 1.000 | none | the check never fired: the model worded this answer differently in this session, so the run says little about the check itself |
 
 ### Draft orders (23 December)
 
@@ -396,6 +403,7 @@ No full sweep was needed for these fixes: the analyst's prompt and tools are unc
 | `MODEL_FALLBACK` | on | model backend | Ollama → Groq fallback with a circuit breaker (see [How a question is answered](architecture.md#how-a-question-is-answered)); the eval scripts always set it to 0, so a sweep never mixes models |
 | `HYBRID_MEMORY` | removed | memory search | Exact-ID match before similarity search. Code removed on 20 December; results kept here |
 | `STOCK_DESC_V2` | removed | tool description + prompt | "Sales velocity" wording for `check_stock_risk`. Code removed on 20 December; results kept here |
+| `REORDER_BEST_SELLERS` | on | tool result + description | `suggest_reorder` lists best sellers first over the last 180 days, leaves out products reviewed below 3.0 or not reviewed, and counts each unit once. Off: best review score first over ten years, which put products with 8 to 12 sales and a 5.0 ahead of ones with over 200 (recommended quantities of 9 to 20). A shorter window alone made those quantities smaller, not larger. Read once at import |
 | `REGIONAL_SHARE` | off | tool result + description | `get_regional_demand` gives each region's share of the whole category (`order_share_pct`, `revenue_share_pct`) so a share is never worked out from the top 10 rows (RJ given as about 24% instead of 15% in `fit`); the tool description is unchanged, because a longer one flipped unrelated tool choices in the first candidate sweep; parked (see Findings) |
 | `EVAL_FULL_HISTORY` | built in | eval only | Pass full tool calls and results between turns, as the app does |
 

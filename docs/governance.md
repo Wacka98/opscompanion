@@ -131,6 +131,8 @@ flowchart LR
   - Never that an order was placed, sent, confirmed or approved.
   - That a request exists only if one was made this turn.
   - If a request was tried without this turn's `suggest_reorder` result, the model is sent back to fetch it (`actsmoke2`, a04: "submit that for approval" reused the previous turn's tag).
+  - Never inventory levels, safety stock or days of cover, not even as a condition ("if inventory levels are low"), since the data has none. Saying that there is no such data is fine.
+  - The request's total comes from code, with the other figures: left to multiply for itself, the model got all 7 totals it stated wrong (`actq3`).
   - A claim in a negated clause doesn't count ("No order has been placed yet").
   - Replayed over all 58,391 stored answers from sweeps with the switch off, neither claim check fires.
   - The order check covers English and Portuguese. Two more checks run when a request was made: the answer must say so, and must not say that a note was passed on (requests carry none).

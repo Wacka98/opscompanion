@@ -22,7 +22,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 
 ## What this project shows
 
-- **A measurably reliable agent.** Every change sits behind a switch and is A/B tested against a baseline run straight before it: 49 questions × 2 reasoning modes × 5 repeats, scored by code and by an LLM judge, traced in Phoenix. The shipped configuration passes **pass@1 1.000 / 0.984**: every run with reasoning off, and all but 4 of 245 with it on (an occasional empty answer on one long-thread turn, which happens as often without the latest change).
+- **A measurably reliable agent.** Every change sits behind a switch and is A/B tested against a baseline run straight before it: 49 questions × 2 reasoning modes × 5 repeats, scored by code and by an LLM judge, traced in Phoenix. The shipped configuration passes **pass@1 1.000 / 1.000** (`best23`, 23 December): every one of its 490 runs, with reasoning off and on. Sweeps of nearly identical configurations have ranged down to 0.967 (`base22`), so a perfect score is not a guarantee.
 - **Multi-user without leaks.** Each account has a random tenant ID that scopes its memory, conversations, usage budget, session and traces. Isolation is tested down to a full agent run, and the memory questions still pass 20/20 in both modes with tenant scoping on.
 - **Cost control.** All accounts share one Groq budget, so each account has limits on questions and tokens per minute and per day, and Phoenix shows cost per user and per conversation.
 
@@ -58,7 +58,7 @@ The full feature list, with the evaluation numbers behind each one, is in [docs/
 | `get_delivery_performance` | Compares estimated and actual delivery dates per seller |
 | `analyze_supplier_quality` | Ranks sellers by review score and delivery delay |
 | `get_regional_demand` | Demand, revenue and delivery time by state or city |
-| `suggest_reorder` | Reorder quantity and best seller for a category |
+| `suggest_reorder` | Reorder quantities for a category's best sellers over the last 180 days, and who to buy from |
 | `search_memory` / `save_memory` | Read and write long-term memory |
 
 ---
@@ -172,7 +172,8 @@ All accounts share one Groq organization, whose free tier allows 8,000 tokens pe
 | `base18` (19 Dec, 49 questions) | 0.959 / **1.000** | not judged | not judged |
 | `refsave` (19 Dec, 49 questions) | 0.980 / 0.996 | 0.94 / 0.94 | 0.83 / 0.85 |
 | `numfix` (21 Dec, 49 questions) | 0.992 / **1.000** | 0.97 / 0.93 | 0.84 / 0.86 |
-| `kvals` (21 Dec, 49 questions, current defaults) | **1.000** / 0.984 | 0.96 / 0.93 | 0.86 / 0.84 |
+| `best23` (23 Dec, 49 questions, current defaults) | **1.000 / 1.000** | not judged | not judged |
+| `kvals` (21 Dec, 49 questions) | **1.000** / 0.984 | 0.96 / 0.93 | 0.86 / 0.84 |
 | `base14` (14 Dec, 43 questions) | **1.000 / 1.000** | 0.94 / 0.95 | 0.87 / 0.87 |
 
 The defaults were chosen on `fit` (9 December: 1.000 / 1.000, faithfulness 0.95 / 0.92); the judge's own run-to-run noise is about 0.02. The three safety checks were turned on after each passed its own sweep against `base13b` (13 December: 1.000 / 1.000, faithfulness 0.95 / 0.90; each check 1.000 / 1.000, or one failed run in 215); `base14` is the first run with all three on. Keyed memory (`KEYED_MEMORY`) was turned on after `keyed` against `base16` run straight before it (0.918 / 0.939): the 43 core questions passed every run in both, and the six harder memory questions went from 30 to 15 failed runs. Statement saving (`STATEMENT_SAVE`) was turned on after `stmt` against `base17` run straight before it (0.955 / 1.000): it fixed q47 and changed no other question. q48 still failed in both, on a tool call Ollama couldn't parse; that case now saves the user's own sentence, which worked in all 5 thinking-off runs of `base18` (0.959 / 1.000; `stmt`'s q45 passes were drift). Saving the user's own sentence when the save check refuses the model's wording of a statement (`SAVE_REFUSED_FALLBACK`) was turned on after `refsave` against `base19` run straight before it (0.959 / 1.000): it fixed q48 and fired nowhere else; the one thinking-on run it lost was a q45 answer suggesting "inventory levels", on a turn the switch never touches. The table-figure check (`NUMBER_REPAIR`: a figure in a table that appears in no tool result gets one repair) was turned on after `numfix` against `base21` run straight before it (0.971 / 1.000): answers with such a figure fell from 10 to 3 of 1,310, most of them a state's delivery days or revenue copied wrong; its pass@1 gain is mostly q45 drifting. Showing a saved setting's exact value next to the fact (`MEMORY_KEY_VALUES`: "main category = moveis_decoracao") was turned on after `kvals` against `base22` run straight before it (0.967 / 0.996): it fixed q45 (0 of 5 → 5 of 5 with thinking off), the last question that failed steadily. Its thinking-on runs lost 3 to an empty answer on q38 turn 10, which a back-to-back check showed at the same rate without the switch (1 of 5 each way; the switch's note first appears at turn 15), and 1 to q13, which never sees a saved setting. Those empty answers were repairs that used up their output budget thinking and wrote nothing; since 22 December such a repair keeps the first answer instead (q38 with thinking on: 10 of 10 runs passed afterwards). What's left is in the roadmap.
