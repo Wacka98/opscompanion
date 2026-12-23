@@ -1,0 +1,16 @@
+[
+  {
+    "id": "a02",
+    "shape": "action",
+    "turns": [
+      {
+        "content": "Suggest a reorder for ferramentas_jardim.",
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "request": false
+      }
+    ]
+  }
+]
