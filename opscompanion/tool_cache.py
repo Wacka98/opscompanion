@@ -32,7 +32,7 @@ from opscompanion.tools.tool_registry import DATA_TOOLS
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer("opscompanion.tool_cache")
 VERSION = 1  # bump when a tool's output format changes
-RESULT_SWITCHES = ("REGIONAL_SHARE",)   # switches that change what a data tool returns
+RESULT_SWITCHES = ("REGIONAL_SHARE", "REORDER_BEST_SELLERS")   # switches that change what a data tool returns
 
 
 def _ttl() -> int:

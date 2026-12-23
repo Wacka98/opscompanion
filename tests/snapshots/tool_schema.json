@@ -169,7 +169,7 @@
     "type": "function",
     "function": {
       "name": "suggest_reorder",
-      "description": "Recommend reorder quantities and the best supplier for a product category.\nSynthesises stock velocity (check_stock_risk) + supplier quality data.\nArgs:\n    category: product category name to generate reorder suggestions for.\n              Use the exact category name as returned by check_stock_risk\n              (e.g. 'ferramentas_jardim', not a shortened guess like\n              'ferramentas') — this avoids a wasted lookup.\n    days_lookback: how many recent days to analyse (default 3650, ~10 years,\n                   since the Olist dataset spans 2016-2018)\nReturns reorder recommendations with suggested quantity and best seller.",
+      "description": "Recommend reorder quantities and the best supplier for a product category.\nSynthesises stock velocity (check_stock_risk) + supplier quality data.\nArgs:\n    category: product category name to generate reorder suggestions for.\n              Use the exact category name as returned by check_stock_risk\n              (e.g. 'ferramentas_jardim', not a shortened guess like\n              'ferramentas') — this avoids a wasted lookup.\n    days_lookback: how many recent days to analyse (default 180, about\n                   six months of recent sales)\nReturns reorder recommendations, best sellers first, with suggested quantity and best seller.",
       "parameters": {
         "properties": {
           "category": {
@@ -183,7 +183,7 @@
             ]
           },
           "days_lookback": {
-            "default": 3650,
+            "default": 180,
             "type": "integer"
           }
         },

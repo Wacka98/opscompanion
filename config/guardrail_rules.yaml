@@ -77,6 +77,7 @@ row_contracts:
 # ACTION_PROPOSALS only: what an answer may say about requests and orders. The assistant
 # never orders anything; a request only waits for a teammate's approval.
 #   when: always      the claim is never allowed
+#   when: unless_denied  as always, but a condition ("if ...") doesn't excuse it; a denial does
 #   when: no_request  allowed only if propose_reorder created a request this turn
 #   when: no_figures  no claim pattern: propose_reorder was tried this turn without a
 #                     suggest_reorder result from this turn, and made no request (actsmoke2,
@@ -84,6 +85,8 @@ row_contracts:
 #   when: note        a request was made this turn, and the claim is never true of one
 #   when: created     propose_reorder made a request this turn, and the answer must match the
 #                     pattern (say so); without it the user would not know one is waiting (rt35)
+# no_stock_claims is rule 14 of the system prompt: with propose_reorder offered, a02 said
+# "if inventory levels are low" in 4 of 25 runs with thinking on (actq3, actq4, a02new).
 # Patterns are verbose regexes (case-insensitive). Replayed over every stored eval answer,
 # neither matches one (tests/test_action_contracts.py).
 action_contracts:
@@ -143,6 +146,15 @@ action_contracts:
     repair: >-
       A request carries no note: the approver sees only its figures, and the user's
       message isn't passed on. Answer again and say that plainly.
+  - name: no_stock_claims
+    when: unless_denied
+    claim: |
+      \b(?:inventory\s+levels? | safety\s+stock | days\s+of\s+cover
+         | inventory\s+(?:is|gets|runs|becomes)\s+(?:running\s+)?low)\b
+    repair: >-
+      There is no inventory data, so an answer can't mention inventory levels, safety stock
+      or days of cover, not even as a condition ("if inventory levels are low"). Give the
+      same answer again without that sentence, using only what the tool results show.
   - name: created_request_is_reported
     when: created
     claim: |

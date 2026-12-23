@@ -36,7 +36,7 @@ from decimal import Decimal
 
 from opscompanion.actions import evidence
 from opscompanion.tools.contracts import TRUNCATION_MARK, check_output
-from opscompanion.tools.data import _all_categories
+from opscompanion.tools.data import _all_categories, suggest_reorder
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CATEGORY_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -47,7 +47,7 @@ ASKED_PATTERN = re.compile(
     r"\b(?:approv\w*|aprova\w*|request\w*|pedido\w*|submit\w*|raise|raising"
     r"|place\s+(?:an?\s+|the\s+|this\s+|that\s+)?order|put\s+in\s+(?:an?\s+)?order"
     r"|order\s+(?:\d+|some|more|them|it|that|this)|go\s+ahead)\b", re.IGNORECASE)
-DEFAULT_LOOKBACK = 3650     # suggest_reorder's default
+DEFAULT_LOOKBACK = suggest_reorder.args["days_lookback"]["default"]   # the version in use (REORDER_BEST_SELLERS)
 
 MESSAGES = {
     "not_asked": "The user asked for a suggestion, not a request for approval, so no request was "

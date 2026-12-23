@@ -99,7 +99,7 @@ def test_unreviewed_category_has_no_reorder_rows(fixture_db):
     text = T.suggest_reorder.invoke({"category": "moveis_decoracao"})
     assert check_output("suggest_reorder", text) == []
     assert json.loads(text) == {"result": "No reorder data found for category "
-                                          "'moveis_decoracao' in the last 3650 days."}
+                                          "'moveis_decoracao' in the last 180 days."}
 
 
 def test_unknown_state_gives_the_no_data_reply(fixture_db):

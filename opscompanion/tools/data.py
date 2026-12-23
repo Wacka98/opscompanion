@@ -303,5 +303,80 @@ def suggest_reorder(category: Union[str, int], days_lookback: int = 3650) -> str
     return df.to_json(orient="records")
 
 
+# REORDER_BEST_SELLERS: best sellers first over a recent window. The version above sorts by
+# review score, so a product with 8 sales and a 5.0 beats one with 284 sales and a 4.4.
+# It has its own description because the model copies the default lookback from it.
+REORDER_DAYS = 180
+REORDER_MIN_REVIEW = 3.0      # below this the tool already calls a row LOW_CONFIDENCE
+
+
+@tool("suggest_reorder")
+@validate_tool_input
+def suggest_reorder_best_sellers(category: Union[str, int], days_lookback: int = REORDER_DAYS) -> str:
+    """
+    Recommend reorder quantities and the best supplier for a product category.
+    Synthesises stock velocity (check_stock_risk) + supplier quality data.
+    Args:
+        category: product category name to generate reorder suggestions for.
+                  Use the exact category name as returned by check_stock_risk
+                  (e.g. 'ferramentas_jardim', not a shortened guess like
+                  'ferramentas') — this avoids a wasted lookup.
+        days_lookback: how many recent days to analyse (default 180, about
+                       six months of recent sales)
+    Returns reorder recommendations, best sellers first, with suggested quantity and best seller.
+    """
+    category, problem = _resolve_category(str(category) if category else "")
+    if problem:
+        return json.dumps(problem)
+
+    # Reviews are averaged per order first: joined directly, an order reviewed twice counts its
+    # units twice and an unreviewed one counts none.
+    df = query("""
+        WITH order_review AS (
+            SELECT order_id, AVG(review_score) AS review_score
+            FROM   order_reviews GROUP BY order_id
+        )
+        SELECT
+            p.product_id,
+            p.product_category_name                                  AS category,
+            oi.seller_id                                             AS best_seller_id,
+            COUNT(*)                                                 AS units_sold_lookback,
+            ROUND(COUNT(*) * 1.3)                                    AS recommended_qty,
+            ROUND(AVG(r.review_score), 2)                            AS seller_review_score,
+            ROUND(AVG(
+                JULIANDAY(o.order_delivered_customer_date) -
+                JULIANDAY(o.order_estimated_delivery_date)
+            ), 1)                                                    AS seller_avg_delay,
+            CASE
+                WHEN AVG(r.review_score) >= 4.0
+                 AND COUNT(*) >= 20 THEN 'HIGH_CONFIDENCE'
+                ELSE 'MEDIUM_CONFIDENCE'
+            END AS confidence
+        FROM   order_items  oi
+        JOIN   products     p  ON oi.product_id = p.product_id
+        JOIN   orders       o  ON oi.order_id   = o.order_id
+        LEFT JOIN order_review r ON o.order_id  = r.order_id
+        WHERE  LOWER(p.product_category_name) LIKE :cat
+          AND  o.order_purchase_timestamp >= DATE((SELECT MAX(order_purchase_timestamp) FROM orders), :days)
+          AND  o.order_status = 'delivered'
+        GROUP  BY p.product_id, oi.seller_id
+        HAVING AVG(r.review_score) >= :min_review
+        ORDER  BY units_sold_lookback DESC, AVG(r.review_score) DESC, p.product_id, oi.seller_id
+        LIMIT  5
+    """, {"cat": f"%{category.lower()}%", "days": f"-{days_lookback} days",
+          "min_review": REORDER_MIN_REVIEW})
+
+    if df.empty:
+        return json.dumps({"result": f"No reorder data found for category '{category}' "
+                                     f"in the last {days_lookback} days."})
+    return df.to_json(orient="records")
+
+
+# Read once at import, like the graph's own switches: the model's tool schema is built then.
+suggest_reorder_by_review = suggest_reorder
+if enabled("REORDER_BEST_SELLERS"):
+    suggest_reorder = suggest_reorder_best_sellers
+
+
 DATA_TOOLS = [check_stock_risk, get_delivery_performance, analyze_supplier_quality,
               get_regional_demand, suggest_reorder]

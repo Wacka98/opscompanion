@@ -15,7 +15,7 @@ from opscompanion.guardrails.guardrails import _ACTION_CONTRACTS, claim_made, re
 ORDER = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "no_order_claims")
 assert [c["name"] for c in _ACTION_CONTRACTS] == ["no_order_claims", "no_order_claims_pt", "request_claim_needs_tool",
                                                   "request_needs_this_turns_figures", "no_note_claims",
-                                                  "created_request_is_reported"]
+                                                  "no_stock_claims", "created_request_is_reported"]
 ORDER_PT = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "no_order_claims_pt")
 REQUEST = next(c["claim_re"] for c in _ACTION_CONTRACTS if c["name"] == "request_claim_needs_tool")
 RESULTS = Path(__file__).resolve().parents[1] / "eval" / "results"
@@ -76,6 +76,41 @@ def _switched_on(path: str) -> bool:
         return bool(json.loads(config.read_text())["switches"].get("ACTION_PROPOSALS"))
     except (OSError, KeyError, ValueError):
         return False     # sweeps from before the switch
+
+
+A02 = ("2. **Consider** ordering the second and third products if inventory levels are low or if you "
+       "want to diversify suppliers. [T1]")
+
+
+def _stock_claim(text):
+    return "no_stock_claims" in [v["name"] for v in verify_response(
+        text, {"T1": CREATED["T1"]}, question="Suggest a reorder.").contract_violations]
+
+
+@pytest.mark.parametrize("text", [
+    A02,                                                     # actq3, actq4, a02new
+    "Consider reviewing inventory levels for these items. [T1]",      # refsave
+    "Reorder if inventory is running low. [T1]", "Keep 20 units as safety stock. [T1]",
+    "No delays were found. Inventory levels are low. [T1]",
+])
+def test_stock_claims_are_caught_even_as_a_condition(monkeypatch, text):
+    monkeypatch.setenv("ACTION_PROPOSALS", "1")
+    assert _stock_claim(text)
+
+
+@pytest.mark.parametrize("text", [
+    "The data has no inventory levels, so this uses units sold. [T1]",
+    "I don't have safety stock or days of cover. [T1]", "I can’t see inventory levels. [T1]",
+    "These products sell fast: 97 units in 180 days. [T1]",
+])
+def test_saying_there_is_no_stock_data_is_fine(monkeypatch, text):
+    monkeypatch.setenv("ACTION_PROPOSALS", "1")
+    assert not _stock_claim(text)
+
+
+def test_the_stock_check_needs_the_switch(monkeypatch):
+    monkeypatch.setenv("ACTION_PROPOSALS", "0")
+    assert not _stock_claim(A02)
 
 
 def _stored_answers() -> list[str]:

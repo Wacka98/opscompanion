@@ -396,12 +396,16 @@ _NEGATION = re.compile(r"\b(?:no|not|nothing|never|none|yet\s+to|until|unless|be
                        re.IGNORECASE)
 
 
-def claim_made(pattern: re.Pattern, text: str) -> bool:
-    """True if pattern matches in a clause with no negation or condition before the match."""
+_DENIAL = re.compile(r"\b(?:no|not|never|without|cannot|lacks?)\b|n['’]t\b", re.IGNORECASE)
+
+
+def claim_made(pattern: re.Pattern, text: str, excused: re.Pattern = _NEGATION) -> bool:
+    """True if pattern matches in a clause with nothing before the match that excuses it: by
+    default a negation or a condition; _DENIAL excuses only "there is no ...", not "if ..."."""
     text = text or ""
     for m in pattern.finditer(text):
         start = max(text.rfind(c, 0, m.start()) for c in ".!?;:\n") + 1
-        if not _NEGATION.search(text[start:m.end()]):
+        if not excused.search(text[start:m.end()]):
             return True
     return False
 
@@ -521,6 +525,8 @@ def verify_response(final_answer: str, tool_refs: dict, question: str = "",
                         broken = tried and not created and "suggest_reorder" not in called
                     elif ac["when"] == "created":
                         broken = created and not ac["claim_re"].search(final_answer or "")
+                    elif ac["when"] == "unless_denied":
+                        broken = claim_made(ac["claim_re"], final_answer, _DENIAL)
                     elif ac["when"] == "note":
                         broken = created and claim_made(ac["claim_re"], final_answer)
                     else:

@@ -48,7 +48,7 @@ def test_every_field_comes_from_the_row_and_the_database(refs):
     assert proposal.unit_price == Decimal("30.00")                  # from order_items, not the model
     assert proposal.confidence == "HIGH_CONFIDENCE"
     assert proposal.evidence == {"source_ref": "T2", "tool": "suggest_reorder",
-                                 "args": {"category": "beleza_saude", "days_lookback": 3650},
+                                 "args": {"category": "beleza_saude", "days_lookback": 180},
                                  "row": rows_of(refs)[0], "data_version": "other database"}
 
 
@@ -72,7 +72,7 @@ def test_the_lookback_comes_from_the_cited_call(refs):
     refs["T2"]["args"] = {"category": "beleza_saude", "days_lookback": "90"}
     assert checks.check(args(), refs)[0].evidence["args"]["days_lookback"] == 90
     refs["T2"]["args"] = {"category": "beleza_saude", "days_lookback": "ninety"}
-    assert checks.check(args(), refs)[0].evidence["args"]["days_lookback"] == 3650
+    assert checks.check(args(), refs)[0].evidence["args"]["days_lookback"] == 180
 
 
 def test_a_result_cut_at_a_whole_row_still_counts_up_to_the_cut(refs):
@@ -143,8 +143,13 @@ def test_the_category_must_be_a_plain_name_the_data_has(refs, category):
     assert codes(checks.check(args(), with_rows(refs, rows))) == ["bad_category"]
 
 
+def low_confidence(refs):
+    """suggest_reorder leaves such rows out by default; with REORDER_BEST_SELLERS=0 it still lists them."""
+    return with_rows(refs, [{**rows_of(refs)[0], "confidence": "LOW_CONFIDENCE"}])
+
+
 def test_a_low_confidence_row_is_refused(refs):
-    assert codes(checks.check(args(product_id="P_BEL_1", seller_id="S_SP1_LATE"), refs)) == ["low_confidence"]
+    assert codes(checks.check(args(), low_confidence(refs))) == ["low_confidence"]
 
 
 # ---------- quantity ----------
@@ -176,7 +181,7 @@ def test_no_price_on_record_is_refused(refs, monkeypatch):
 
 def test_problems_with_one_row_are_all_reported(refs, monkeypatch):
     monkeypatch.setattr(evidence, "unit_price", lambda *a: None)
-    result = checks.check(args(product_id="P_BEL_1", seller_id="S_SP1_LATE", quantity=500), refs)
+    result = checks.check(args(quantity=500), low_confidence(refs))
     assert codes(result) == ["low_confidence", "quantity_above_recommended", "no_price"]
 
 

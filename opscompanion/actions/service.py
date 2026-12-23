@@ -25,8 +25,10 @@ from opscompanion.actions.checks import Problem
 log = logging.getLogger(__name__)
 
 NOTHING_ORDERED = ("Nothing has been ordered. A teammate who approves requests must approve "
-                   "it first. The approver sees only these figures: a note or message from the user "
-                   "isn't passed on, so say that if they gave one.")
+                   "it first, and approving only allows a draft order to be prepared: it "
+                   "places no order, so never say one will be placed. The approver sees only "
+                   "these figures: a note or message from the user isn't passed on, so say that "
+                   "if they gave one.")
 
 
 def _refused(problems: list[Problem]) -> str:
@@ -80,6 +82,6 @@ def propose(args: dict, tool_refs: dict, user_id: str | None = None, question: s
         "status": "waiting_for_approval", "request": request.number,
         "category": request.category, "product_id": request.product_id,
         "seller_id": request.seller_id, "quantity": request.quantity,
-        "unit_price": str(request.unit_price), "currency": "BRL (R$)",
+        "unit_price": str(request.unit_price), "total": str(request.total), "currency": "BRL (R$)",
         "expires_in_hours": store.EXPIRY_HOURS,
         "note": NOTHING_ORDERED})

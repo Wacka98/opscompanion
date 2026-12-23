@@ -212,7 +212,7 @@ def test_an_analyst_gets_a_request(team, refs):
     out = json.loads(service.propose(BEL_2 | {"quantity": 40}, refs, "alice", question=ASK))
     assert out == {"status": "waiting_for_approval", "request": 1, "category": "beleza_saude",
                    "product_id": "P_BEL_2", "seller_id": "S_SP2_GOOD", "quantity": 40,
-                   "unit_price": "30.00", "currency": "BRL (R$)", "expires_in_hours": 24,
+                   "unit_price": "30.00", "total": "1200.00", "currency": "BRL (R$)", "expires_in_hours": 24,
                    "note": service.NOTHING_ORDERED}
 
 
