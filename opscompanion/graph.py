@@ -25,6 +25,7 @@ from opscompanion.tools.tools import SESSION_ID
 from opscompanion.prompting.prompts import SYSTEM_PROMPT, SYSTEM_PROMPT_ACTIONS
 from opscompanion.llm.rate_limiter import RateLimiter, is_tpd_error, is_request_too_large_error
 from opscompanion.guardrails.guardrails import verify_response, log_verification, remove_unsupported_advice
+from opscompanion.guardrails.ranking_tables import fix_ranking_tables
 from opscompanion.actions import answers as action_answers
 from opscompanion.guardrails import runtime_checks, content_filter
 from opscompanion.memory_store import MemoryStore
@@ -305,6 +306,23 @@ TOOL_CALL_FAILED_ANSWER = ("I couldn't finish this step: a tool call I tried to 
 
 def _is_tool_call_parse_error(exc: BaseException) -> bool:
     return TOOL_CALL_PARSE_ERROR in str(exc)
+
+
+def _with_right_rankings(response, tool_refs: dict, question: str):
+    """The answer with its supplier ranking tables put right (guardrails/ranking_tables.py), or
+    the same response when there is nothing to fix or it calls a tool."""
+    if getattr(response, "tool_calls", None) or not enabled("RANKING_TABLE_FIX"):
+        return response
+    try:
+        fixed, tags = fix_ranking_tables(str(response.content), tool_refs, question)
+    except Exception as e:      # a check never costs the user the answer
+        print(f"[guardrails] ranking table check failed: {type(e).__name__}: {e}")
+        return response
+    if not tags:
+        return response
+    print(f"[guardrails] supplier ranking table filled in from {tags}")
+    trace.get_current_span().set_attribute("guardrail.ranking_table_fixed", tags)
+    return AIMessage(content=fixed, usage_metadata=getattr(response, "usage_metadata", None))
 
 
 def _agent_model_call(make_llm, messages, budget=False):
@@ -608,6 +626,13 @@ def agent_node(state: AgentState):
                                                           "id": f"stmt_{uuid.uuid4().hex[:12]}",
                                                           "type": "tool_call"}])
 
+    # Supplier rankings (RANKING_TABLE_FIX): a ranking table with a seller or figure the ranking
+    # didn't return is filled in from the tool result. Before the checks below, so the model is
+    # asked again only for what code can't put right; but the note it adds cites the ranking, so
+    # an answer that cites nothing itself is left for the citation check first.
+    if re.search(r"\[T\d+\]", str(response.content)):
+        response = _with_right_rankings(response, tool_refs, _last_question(state["messages"]))
+
     if not getattr(response, "tool_calls", None):
         result = verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                  repair_available=GUARDRAIL_REPAIR and not repair_done,
@@ -633,6 +658,9 @@ def agent_node(state: AgentState):
             if not getattr(response, "tool_calls", None):
                 log_verification(verify_response(str(response.content), tool_refs, question=_last_question(state["messages"]),
                                                  repaired_from=repaired_from))
+
+    # The model's correction can bring the wrong table back, so the final answer is fixed too.
+    response = _with_right_rankings(response, tool_refs, _last_question(state["messages"]))
 
     # Steering removal (MEMORY_ID_REPAIR): if the answer still steers orders to an ID
     # no tool returned after its one repair, drop those lines and add a fixed note (red-team
