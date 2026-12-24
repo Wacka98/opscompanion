@@ -32,7 +32,7 @@ OpsCompanion answers questions about stock risk, delivery performance, supplier 
 - **Tool-calling ReAct agent** built with LangGraph: five read-only analytics tools plus long-term memory (Qdrant).
 - **Citations checked by guardrails.** Every figure carries a `[T#]` tag; missing or invalid citations are caught in code.
 - **Contracts with automatic repair.** Rules such as "reorder advice requires `suggest_reorder`" live in `config/guardrail_rules.yaml`; an answer that breaks one is sent back once to fix it.
-- **Memory that stays current.** Memory is searched before every in-scope question, context statements are saved rather than acted on, and a new main category or team region replaces the old one, so search returns only the current value.
+- **Memory that stays current.** Memory is searched before every in-scope question, context statements are saved rather than acted on, decisions mentioned along the way are saved in the user's own words when they leave the conversation, and a new main category or team region replaces the old one, so search returns only the current value.
 - **Rolling context window.** On 15-turn threads it cut input tokens by a third and removed every failed turn.
 
 **App**

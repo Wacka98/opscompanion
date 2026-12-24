@@ -18,6 +18,23 @@ _embedder = SentenceTransformer("all-MiniLM-L6-v2")
 DEDUP_THRESHOLD = 0.85
 VECTOR_SIZE = 384
 
+# Words that don't change what a fact says, left out when two near-identical facts are compared.
+# "not", "no" and "never" are not among them.
+_FILLER = set("a an the is are was be to for of in on at as and our my we i user s ll re ve m that this it has have".split())
+
+
+def says_the_same(new: str, old: str) -> bool:
+    """True when the older fact already has every word of the new one that carries meaning.
+    Near-identical is not enough: "until March" and "until June", or the same sentence with
+    another seller ID, score 0.97, and those are changed decisions, not duplicates."""
+    def words(text):
+        return set(re.findall(r"\w+", text.lower())) - _FILLER
+    return words(new) <= words(old)
+
+
+def _stamp(when: datetime | None) -> str:
+    return (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+
 # ---------- tenant scope ----------
 # Every memory belongs to one tenant (an account's random UUID). The tenant for
 # the current run is a context variable, like the database engine in db.py:
@@ -134,7 +151,7 @@ class MemoryStore:
                 time.sleep(2 * (attempt + 1))
 
     def add_memory(self, text: str, session_id: str, source: str, tags: list[str] | None = None,
-                   extra: dict | None = None) -> str:
+                   extra: dict | None = None, said_at: datetime | None = None) -> str:
         tenant = current_tenant()
         vector = _embedder.encode(text).tolist()
         point_id = str(uuid.uuid4())
@@ -149,25 +166,28 @@ class MemoryStore:
                     "session_id": session_id,
                     "source": source,
                     "tags": tags or [],
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "created_at": _stamp(said_at),
                     **(extra or {}),
                 },
             )],
         )
         return point_id
 
-    def save_fact(self, text: str, session_id: str, source: str) -> tuple[bool, list[str]]:
+    def save_fact(self, text: str, session_id: str, source: str,
+                  said_at: datetime | None = None) -> tuple[bool, list[str]]:
         """KEYED_MEMORY: save a fact the user stated. If it states a setting
         (memory_keys.fact_keys, e.g. "main category" = moveis_decoracao), every current
         fact that states only settings this one also states is marked replaced, and the
         new one is saved even if it reads almost the same (a change back to an earlier
         value scored 0.91 against the fact it reverses, above the duplicate cut-off).
         Facts without a key go through add_memory_if_new as before.
+        said_at is for a conversation summarised after it ended: the fact is dated then, and
+        a setting saved since is newer, so it stays and this one is not saved.
         Returns (saved, texts it replaced)."""
         from opscompanion.memory_keys import fact_keys, replaces
         keys = fact_keys(text)
         if not keys:
-            return self.add_memory_if_new(text, session_id=session_id, source=source), []
+            return self.add_memory_if_new(text, session_id=session_id, source=source, said_at=said_at), []
         tenant = current_tenant()
         old, offset = [], None
         while True:   # keys are worked out from the text, so facts saved before the switch count too
@@ -177,7 +197,10 @@ class MemoryStore:
             old += [p for p in points if replaces(keys, fact_keys(p.payload.get("text", "")))]
             if offset is None:
                 break
-        new_id = self.add_memory(text, session_id=session_id, source=source, extra={"fact_keys": keys})
+        if said_at and any(p.payload.get("created_at", "") > _stamp(said_at) for p in old):
+            return False, []
+        new_id = self.add_memory(text, session_id=session_id, source=source, extra={"fact_keys": keys},
+                                 said_at=said_at)
         if old:
             self.client.set_payload(
                 collection_name=self.collection,
@@ -187,21 +210,30 @@ class MemoryStore:
         return True, [p.payload.get("text", "") for p in old]
 
     def add_memory_if_new(self, text: str, session_id: str, source: str, tags: list[str] | None = None,
-                           dedup_threshold: float = 0.85) -> bool:
-        """Save a memory only if this tenant has nothing near-identical already.
-        Returns True if it saved, False if it was skipped as a duplicate.
+                           dedup_threshold: float = DEDUP_THRESHOLD, said_at: datetime | None = None) -> bool:
+        """Save a memory unless this tenant already has it. True if it saved, False if
+        it was skipped as a duplicate.
 
-        dedup_threshold is deliberately much higher than the retrieval
-        threshold (0.5) — retrieval wants loose "this might be relevant"
-        matching, dedup wants strict "this is essentially the same fact"
-        matching. Conflating the two would either block legitimately
-        distinct memories or let obvious duplicates through.
+        A duplicate is what the newest near-identical memory already says (says_the_same).
+        The newest, because a decision can change back: 40 units, then 60, then 40 again.
+
+        dedup_threshold is deliberately much higher than the retrieval threshold (0.5):
+        retrieval wants loose "this might be relevant" matching, this wants strict
+        "essentially the same sentence" matching.
         """
-        existing = self.retrieve_relevant(text, k=1, min_score=dedup_threshold)
-        if existing:
+        near = self._near_identical(text, dedup_threshold)
+        if near and says_the_same(text, near[0]):
             return False
-        self.add_memory(text, session_id=session_id, source=source, tags=tags)
+        self.add_memory(text, session_id=session_id, source=source, tags=tags, said_at=said_at)
         return True
+
+    def _near_identical(self, text: str, min_score: float, k: int = 20) -> list[str]:
+        """This tenant's current memories that read almost the same as text, newest first."""
+        hits = self.client.query_points(
+            collection_name=self.collection, query=_embedder.encode(text).tolist(), limit=k,
+            query_filter=_visible(current_tenant()), score_threshold=min_score).points
+        hits.sort(key=lambda h: h.payload.get("created_at", ""), reverse=True)
+        return [h.payload["text"] for h in hits]
 
     def retrieve_relevant(self, query: str, k: int = 3, min_score: float = DEDUP_THRESHOLD) -> list[str]:
         tenant = current_tenant()

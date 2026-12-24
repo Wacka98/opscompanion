@@ -1,0 +1,12 @@
+{
+  "label": "before",
+  "runs": 1,
+  "backend": "ollama",
+  "model": "gpt-oss:20b",
+  "git_commit": "9806495",
+  "git_dirty": false,
+  "prompt_sha256": null,
+  "content_filter": true,
+  "conversations": 74,
+  "note": "the summary code of commit 9806495 on the same conversations"
+}

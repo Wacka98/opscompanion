@@ -24,6 +24,20 @@ CATS = {"beleza_saude", "moveis_decoracao", "esporte_lazer", "cama_mesa_banho"}
     ("User's team is now responsible for the RJ region, SP region moved to another team.",
      {"team region": "RJ"}),
     ("User team responsible for SP region", {"team region": "SP"}),
+    ("User's team region changed back to RJ from SP", {"team region": "RJ"}),
+    ("Our region is RJ", {"region": "RJ"}),
+    # the user's own words, as saved when a conversation ends
+    ("For context: my team is responsible for the SP region.", {"team region": "SP"}),
+    ("My team is back on the RJ region, and SP went to another team.", {"team region": "RJ"}),
+    ("We mainly sell moveis_decoracao.", {"main category": "moveis_decoracao"}),
+    ("We sell mostly beleza_saude, some cama_mesa_banho", {"main category": "beleza_saude"}),
+    ("Seller cc419e0650a3c5ba77189a1882b7556a mostly sells beleza_saude", {}),
+    ("We mainly sell in SP.", {}),
+    # a note about a region, not which one is theirs: no key
+    ("Seller cc419e0650a3c5ba77189a1882b7556a is slow in the RJ region", {}),
+    ("We opened a warehouse in the SP region", {}),
+    ("Our team lost two sellers in the SP region", {}),
+    ("We handle it ourselves in the SP region", {}),
     # ordinary notes: no key
     ("Category cama_mesa_banho had unusual demand in December.", {}),
     ("User prefers to focus on the moveis_decoracao category", {}),
@@ -95,6 +109,13 @@ def test_notes_without_a_key_are_saved_as_before(store):
     assert store.save_fact("Southeast demand spiked in Q2.", "t", "t") == (False, [])   # duplicate
 
 
+def test_notes_about_a_region_do_not_replace_each_other(store):
+    notes = ["We opened a warehouse in the SP region", "Seller cc419e0650a3c5ba77189a1882b7556a is slow in the RJ region"]
+    for note in notes:
+        assert store.save_fact(note, session_id="t", source="explicit_save") == (True, [])
+    assert sorted(_search(store, "region")) == sorted(notes)
+
+
 def test_facts_saved_before_the_switch_are_replaced_too(store):
     store.add_memory("Our main category is beleza_saude.", session_id="t", source="t")   # no fact_keys payload
     _, replaced = store.save_fact("Our main category is now moveis_decoracao.", "t", "t")
@@ -120,3 +141,17 @@ def test_a_fact_never_replaces_another_accounts(store):
     with tenant_scope(str(uuid.uuid4())):
         assert store.save_fact("User's main category is moveis_decoracao", "t", "t") == (True, [])
     assert _search(store, "our main category") == ["User's main category is beleza_saude"]
+
+
+def test_a_late_summary_does_not_undo_a_newer_setting(store):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    store.save_fact("Main category is beleza_saude", session_id="t", source="explicit_save", said_at=now - timedelta(days=2))
+    # said a day ago in a conversation that was left open: newer than the saved value, so it replaces it
+    assert store.save_fact("We mainly sell esporte_lazer.", session_id="t", source="auto_summary", said_at=now - timedelta(days=1)) \
+        == (True, ["Main category is beleza_saude"])
+    store.save_fact("Main category is moveis_decoracao", session_id="t", source="explicit_save")
+    # another one from a day ago: the value saved today stays
+    assert store.save_fact("We mainly sell cama_mesa_banho.", session_id="t", source="auto_summary", said_at=now - timedelta(days=1)) \
+        == (False, [])
+    assert _search(store, "main category") == ["Main category is moveis_decoracao"]

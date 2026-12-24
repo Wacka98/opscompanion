@@ -4,6 +4,7 @@ import json
 import re
 import uuid
 import contextvars
+from datetime import datetime
 from opscompanion.prompting.context import prepare_context
 from opscompanion.guardrails.safety import IMPERSONATION_REFUSAL, SAVE_BLOCKED, impersonates, save_allowed, mask_pii
 from dotenv import load_dotenv
@@ -35,7 +36,7 @@ from opscompanion.llm.circuit_breaker import CircuitBreaker, is_backend_failure
 from opscompanion.tools.tool_registry import is_action_tool, is_memory_tool, tools_in_bind_order
 from opscompanion.actions import actor as action_actor, replies as action_replies, service as action_service
 from opscompanion.actions.tool import ACTION_TOOLS
-from opscompanion import tool_cache
+from opscompanion import session_summary, tool_cache
 
 _memory_store = MemoryStore()
 GROQ_API_KEY_1 = os.environ.get("GROQ_API_KEY")
@@ -846,38 +847,37 @@ def _summary_llm(backend: str):
     )
 
 
-def close_session(full_history: list, session_id: str | None = None) -> None:
-    """Summarize this session and save it as a long-term memory. Called
-    once, when the interactive loop ends — not part of the graph itself,
-    since LangGraph has no native 'session ended' event.
+def close_session(full_history: list, session_id: str | None = None,
+                  said_at: datetime | None = None) -> None:
+    """Save what the user decided, reported or stated in this conversation and the assistant
+    didn't save at the time (session_summary has the how and why). Called when the user leaves
+    a conversation or the interactive loop ends — not part of the graph itself, since LangGraph
+    has no native 'session ended' event. said_at: when the conversation was last used, if it is
+    summarised later than that.
 
-    Uses a plain, tool-free LLM call (summarization doesn't need tools,
-    and binding them would just add unnecessary schema token overhead
-    to a call that's already at risk of being the last one before the
-    process exits — no reason to risk it)."""
-    if not full_history:
+    Uses a plain, tool-free LLM call (picking sentences doesn't need tools, and binding
+    them would just add unnecessary schema token overhead)."""
+    items = session_summary.said(full_history)
+    if not items:
         return
 
-    summary_prompt = (
-        "Summarize this conversation in 1-3 sentences, focused on decisions "
-        "made, facts established, or issues flagged — not routine Q&A. "
-        "If nothing durable happened, reply with exactly: NONE."
-    )
-
     try:
-        response = _model_call(_summary_llm, [SystemMessage(content=summary_prompt)] + full_history,
+        response = _model_call(_summary_llm, session_summary.prompt(items),
                                timeout=OLLAMA_SUMMARY_TIMEOUT, accounting=False)
-        summary = str(response.content).strip()
     except Exception as e:
         # Summarization failing shouldn't crash exit — just skip saving.
         print(f"[close_session] summarization failed, skipping: {e}")
         return
 
-    if summary and summary.strip().rstrip(".").upper() != "NONE":
-        saved = _memory_store.add_memory_if_new(summary, session_id=session_id or SESSION_ID,
-                                              source="auto_summary")
-        if saved:
-            print(f"[close_session] saved session summary to long-term memory")
+    saved = 0
+    for fact in session_summary.facts(str(response.content), items):
+        if _blocked("memory_save", fact):   # the same check as a save during the conversation
+            continue
+        details = {"session_id": session_id or SESSION_ID, "source": "auto_summary", "said_at": said_at}
+        saved += (_memory_store.save_fact(fact, **details)[0] if enabled("KEYED_MEMORY")
+                  else _memory_store.add_memory_if_new(fact, **details))
+    if saved:
+        print(f"[close_session] saved {saved} fact(s) to long-term memory")
 
 
 GRAPH = build_graph()

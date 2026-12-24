@@ -165,12 +165,12 @@ def test_background_memory_injection_is_scoped(two_tenants):
 
 
 def test_session_summary_is_saved_to_own_tenant(two_tenants, monkeypatch):
-    summary = "User set the reorder budget for Q3 at 40 units per category."
+    summary = "Set the Q3 reorder budget to 40 units"
     monkeypatch.setattr(graph_module, "BACKEND", "ollama")  # no API key needed to build it
     monkeypatch.setattr(graph_module, "_invoke_with_hard_timeout",
-                        lambda llm, messages, timeout=None: AIMessage(content=summary))
+                        lambda llm, messages, timeout=None: AIMessage(content="1"))   # the first sentence
     with tenant_scope(TENANT_A):
-        graph_module.close_session([HumanMessage("Set the Q3 reorder budget to 40 units")])
+        graph_module.close_session([HumanMessage(summary)])
         assert summary in two_tenants.recent(k=10)
     with tenant_scope(TENANT_B):
         assert summary not in two_tenants.recent(k=10)

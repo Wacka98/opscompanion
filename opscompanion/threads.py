@@ -34,7 +34,6 @@ from opscompanion.accounts import database_url
 from opscompanion import limits, pii_vault
 from opscompanion.memory_store import current_tenant
 from opscompanion.observability import trace_ids
-from opscompanion.prompting.context import compact_turn, split_turns
 
 TITLE_CHARS = 60       # a title is the first question, shortened to this
 MAX_TITLE_CHARS = 80   # a renamed title is cut to this
@@ -362,27 +361,28 @@ class ThreadStore:
             log.warning("[threads] personal data of a deleted conversation kept: %s", type(e).__name__)
 
     # ---------- long-term memory ----------
-    def claim_summary(self, thread_id) -> list:
-        """The messages added since the last summary, marked as summarized now
-        (so each part of a conversation is summarized at most once). [] if none."""
+    def claim_summary(self, thread_id) -> tuple[list, datetime]:
+        """The messages added since the last summary, marked as summarized now (so each
+        part of a conversation is summarized at most once; [] if none), and when the
+        conversation was last used."""
         with connect() as conn:
             thread = self._get(conn, thread_id, lock=True)
             head, n = thread.head
             if n <= thread.summarized_upto:
-                return []
+                return [], thread.updated_at
             conn.execute("UPDATE app_threads SET summarized_upto = %s WHERE thread_id = %s",
                          (n, thread.thread_id))
-        return self._messages_at(thread.thread_id, head)[thread.summarized_upto:n]
+        return self._messages_at(thread.thread_id, head)[thread.summarized_upto:n], thread.updated_at
 
     def summarize(self, thread_id, summarizer) -> bool:
         """Summarize the new part of a conversation into long-term memory.
-        summarizer(messages, session_id=...) gets each new turn as its question
-        and final answer (tool calls and results left out). False if nothing new."""
-        new = self.claim_summary(thread_id)
+        summarizer(messages, session_id=..., said_at=...) gets the new messages as they
+        are, tool calls included, which show what was saved during the conversation, and
+        when the conversation was last used. False if nothing new."""
+        new, last_used = self.claim_summary(thread_id)
         if not new:
             return False
-        pairs = [m for turn in split_turns(new) for m in compact_turn(turn)]
-        summarizer(pairs, session_id=str(thread_id))
+        summarizer(new, session_id=str(thread_id), said_at=last_used)
         return True
 
 

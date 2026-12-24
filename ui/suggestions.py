@@ -2,6 +2,7 @@
 # Suggestion chips: memory first, then follow-ups for the tools just used, then starters.
 import streamlit as st
 
+from opscompanion.session_summary import SAVED_NOTE
 from opscompanion.tools.tools import _memory_store  # the one MemoryStore instance the agent already uses
 from ui.config import EXAMPLES, FOLLOWUPS, GENERIC
 from ui.helpers import shown
@@ -34,7 +35,7 @@ def memory_suggestions(busy: bool, n: int = 2) -> list[dict]:
         fact = str(h).strip()
         if not fact:
             continue
-        prompt = f"Follow up on this saved note using the latest data: {fact}"
+        prompt = SAVED_NOTE + fact
         if prompt in asked:
             continue
         short = fact if len(fact) <= 70 else fact[:67].rstrip() + "…"

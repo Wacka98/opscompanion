@@ -354,17 +354,18 @@ def test_threads_without_tenant_raise(store, call):
 def test_summary_covers_each_new_part_once(store, worker, as_a):
     calls = []
 
-    def summarizer(messages, session_id):
-        calls.append((messages, session_id, current_tenant()))
+    def summarizer(messages, session_id, said_at):
+        calls.append((messages, session_id, said_at, current_tenant()))
 
     empty = store.create("Nothing yet")
     assert store.summarize(empty.thread_id, summarizer) is False
 
     tid = _conversation(store, worker, "Risk for beleza_saude?", "Risk for brinquedos?")
     threads.summarize_in_background(store, tid, summarizer).join(timeout=30)  # as the app does
-    (msgs, session_id, tenant), = calls
+    (msgs, session_id, said_at, tenant), = calls
     assert session_id == tid and tenant == TENANT_A  # ran in the thread with A's tenant
-    assert [type(m).__name__ for m in msgs] == ["HumanMessage", "AIMessage"] * 2  # no tool traffic
+    assert said_at == store.get(tid).updated_at      # when the conversation was last used
+    assert msgs == store.messages(tid)               # tool calls too: they show what was already saved
 
     assert store.summarize(tid, summarizer) is False  # nothing new: no second model call
     _turn(store, worker, tid, "Risk for perfumaria?")
@@ -380,7 +381,7 @@ def _idle(thread_id, minutes):
 
 
 def test_left_unsummarized_finds_idle_conversations_with_a_new_part(store, worker):
-    noop = lambda messages, session_id: None
+    noop = lambda messages, session_id, said_at: None
     with tenant_scope(TENANT_A):
         old = _conversation(store, worker, "Risk for beleza_saude?")
         older = _conversation(store, worker, "Risk for brinquedos?")
@@ -402,7 +403,7 @@ def test_left_unsummarized_finds_idle_conversations_with_a_new_part(store, worke
 def test_sign_in_summarises_each_left_conversation_once(store, worker, as_a):
     calls = []
 
-    def summarizer(messages, session_id):
+    def summarizer(messages, session_id, said_at):
         calls.append((session_id, _questions(messages), current_tenant()))
 
     t1 = _conversation(store, worker, "Risk for beleza_saude?")
@@ -483,7 +484,7 @@ def test_turn_spans_carry_the_tenant_and_the_conversation(store, worker, spans):
 def test_summary_span_carries_the_tenant_and_the_conversation(store, worker, spans, as_a):
     from langchain_core.runnables import RunnableLambda
 
-    def summarizer(messages, session_id):  # a traced model call, as close_session makes
+    def summarizer(messages, session_id, said_at):  # a traced model call, as close_session makes
         RunnableLambda(lambda _: "NONE", name="summary").invoke(messages)
 
     tid = _conversation(store, worker, "Risk for beleza_saude?")

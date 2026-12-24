@@ -229,15 +229,21 @@ def test_session_summary_falls_back_too(fallback, monkeypatch):
     saved = []
 
     class _Store:
-        def add_memory_if_new(self, text, **kw):
+        def save_fact(self, text, **kw):
             saved.append(text)
-            return True
+            return True, []
+
+    class _Picks(_Model):
+        def invoke(self, messages):
+            super().invoke(messages)
+            return AIMessage(content="1")   # the first sentence
 
     fallback["ollama_fail"] = TimeoutError("hung")
     monkeypatch.setattr(graph_module, "_memory_store", _Store())
-    monkeypatch.setattr(graph_module, "_summary_llm", fallback["make_llm"])
+    monkeypatch.setattr(graph_module, "_summary_llm", lambda backend: _Picks(
+        backend, fallback["log"], fallback["ollama_fail"] if backend == "ollama" else None))
     graph_module.close_session([HumanMessage("Set the Q3 reorder budget to 40 units")])
-    assert saved == ["answer from groq"] and fallback["log"] == ["ollama", "groq"]
+    assert saved == ["Set the Q3 reorder budget to 40 units"] and fallback["log"] == ["ollama", "groq"]
 
 
 def test_switch_is_on_by_default_and_evals_turn_it_off():

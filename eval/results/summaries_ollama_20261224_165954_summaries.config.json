@@ -1,0 +1,12 @@
+{
+  "label": "summaries",
+  "runs": 5,
+  "backend": "ollama",
+  "model": "gpt-oss:20b",
+  "git_commit": "9806495",
+  "git_dirty": true,
+  "prompt_sha256": "4123d062332181eb",
+  "content_filter": true,
+  "conversations": 74,
+  "note": "run as three parts side by side, merged"
+}

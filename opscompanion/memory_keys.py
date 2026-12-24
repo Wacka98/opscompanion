@@ -6,7 +6,9 @@ Two settings are recognised, both by code, never by the model:
                            category in the data, and the qualifier a word such as main
                            or secondary (no qualifier: no key, so "Category X had unusual
                            demand" stays an ordinary note)
-  "team region" / "region" e.g. "team region" = RJ; the value must be a Brazilian state code
+  "team region" / "region" e.g. "team region" = RJ; the value must be a Brazilian state code,
+                           and the fact must say it is their region, so "Seller X is slow in
+                           the RJ region" stays an ordinary note
 
 A value marked as the old one ("instead of RJ", "not health and beauty", "from X",
 "SP moved to another team") is skipped; the first value left is the fact's value.
@@ -22,6 +24,14 @@ STATES = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS"
 _QUALIFIER = {"main": "main", "primary": "main", "core": "main", "top": "main",
               "secondary": "secondary", "second": "secondary", "backup": "secondary"}
 _MAIN_ADVERB = re.compile(r"\b(mainly|mostly|primarily)\b", re.I)
+# the user's own words, as saved when a conversation ends: "We mainly sell moveis_decoracao."
+_WE_MAINLY_SELL = re.compile(r"\bwe\s+(?:now\s+)?(?:(?:mainly|mostly|primarily)\s+(?:sell|stock)"
+                             r"|(?:sell|stock)\s+(?:mainly|mostly|primarily))\b", re.I)
+# whose region it is: "My team covers the SP region", "Team region changed to RJ", "Our region is SP"
+_THEIR_REGION = re.compile(
+    r"\b(?:team(?:'?s)?|our|my|user'?s)\s+(?:region|state)\b"
+    r"|\b(?:team|we|i|user)\b.{0,30}\b(?:responsible\s+for|in\s+charge\s+of|cover(?:s|ing)?|handles?|looks?\s+after|manages?"
+    r"|(?:back|now)\s+on|assigned\s+to|(?:moved|switched)\s+(?:from|to))\s+(?:the\s+)?(?-i:[A-Z]{2})\b", re.I)
 
 # the old value: "instead of X", "not X", "from X", "no longer X", "rather than X"
 _OLD_BEFORE = re.compile(
@@ -54,7 +64,7 @@ def _category_qualifier(text: str) -> str | None:
         q = _QUALIFIER.get(m.group(1).lower())
         if q:
             return q
-    if re.search(r"\bcategory\b", text, re.I) and _MAIN_ADVERB.search(text):
+    if (re.search(r"\bcategory\b", text, re.I) and _MAIN_ADVERB.search(text)) or _WE_MAINLY_SELL.search(text):
         return "main"
     return None
 
@@ -73,7 +83,7 @@ def fact_keys(text: str, categories: set[str] | None = None) -> dict[str, str]:
                 keys[f"{qualifier} category"] = tok.lower()
                 break
 
-    if re.search(r"\b(region|state)\b", text, re.I):
+    if re.search(r"\b(region|state)\b", text, re.I) and _THEIR_REGION.search(text):
         for tok in re.findall(r"\b[A-Z]{2}\b", text):   # state codes are written in capitals
             if tok in STATES and tok.lower() not in old:
                 keys["team region" if re.search(r"\bteam\b", text, re.I) else "region"] = tok

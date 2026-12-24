@@ -146,7 +146,13 @@ flowchart LR
 5. **Tool result cap** (`_truncate_tool_content`, `TOOL_RESULT_FIT`). Applied when a tool runs, so it holds for every later call too: a result over 2,500 characters is cut at a whole row and still parses up to its note.
 6. **Memories** (`_retrieve_and_format_memories`). The latest question is searched in long-term memory: at most three memories (`MAX_MEMORIES_INJECTED`) scoring at least 0.3 (`MEMORY_MIN_SCORE`), each cut to 200 characters. They go in as a second system message labelled as background to check with a tool, or, with `MEMORY_AS_NOTES` (off), attached to the user's message as unverified notes. This is separate from memory-first, where the graph itself calls `search_memory` as a tool and its result is an ordinary `M#` tool result.
 
-Across conversations, context is carried by long-term memory: when the user leaves a conversation, a tool-free model call summarises the turns not yet summarised (each as its question and final answer, without tool results) in one to three sentences, or `NONE`, and the summary is saved to Qdrant (`threads.summarize_in_background`; conversations left by closing the tab are summarised at the next sign-in, see [Limitations](limitations.md)).
+Across conversations, context is carried by long-term memory. The agent saves a decision or fact itself when that is all a message says. One mentioned next to a question ("We'll hold off on garden tools until March. What else is at risk?") is picked up when the user leaves the conversation (`session_summary.py`, called from `close_session`):
+
+1. Code lists the sentences in which the user states something, and marks the ones already saved. What a sentence points at ("the second one") is worked out from the answer before it and written behind it as an ID, category or state; where that isn't certain, the sentence is left out.
+2. A tool-free model call picks the ones worth keeping, by number, or replies `NONE`. It sees only those sentences, so no text from an answer or a tool result can become a memory. A conversation of questions only needs no call.
+3. The user's own sentence is saved, after the same masking and content check as any other save. It is dated when the conversation was last used, so a late one can't undo a setting changed since.
+
+This runs in the background (`threads.summarize_in_background`); conversations left by closing the tab are handled at the next sign-in, see [Limitations](limitations.md).
 
 What bounds the input is the number of turns and characters, not a token count. The Ollama context is `OLLAMA_NUM_CTX` (16,384); with the window on, the largest call measured was 5,185 tokens ([Limitations](limitations.md)), but a few unusually long turns could still overflow it, and Ollama then drops the oldest tokens silently. On 15-turn threads the window cut input from 227,314 to 153,256 tokens per run (−33%) and removed every failed turn ([Findings](evaluation.md#findings)). The parts that change per question (digest, memories, tool results) are not in the prompt snapshot.
 
@@ -154,7 +160,7 @@ What bounds the input is the number of turns and characters, not a token count. 
 
 ```
 opscompanion/        the package: graph, db, memory_store, observability, paths, settings,
-                     accounts, threads, sessions, limits, tool_cache
+                     accounts, threads, session_summary, sessions, limits, tool_cache
   llm/               backend choice, circuit breaker and rate limiting
   prompting/         system prompt and context window
   guardrails/        response checks, tool contracts, safety checks and the content filter
@@ -198,7 +204,7 @@ The two seller tools share one per-order query, so their figures for the same se
 - **Stop and Edit.** Cancel a running answer, or edit an earlier question and rerun from that point.
 - **Data tab.** Browse the raw tables the tools query, with paging, sorting and CSV download.
 - **Multi-user, with nothing shared between accounts.** Users sign in with a user ID and password, and each account gets a random tenant ID that scopes everything it touches: long-term memory, stored conversations, usage budgets, its session and its traces. Passwords are stored only as Argon2 hashes, and repeated failed sign-ins lock that user ID for a few minutes with a visible countdown. Isolation is tested down to a full agent run (see [Multi-user and isolation](governance.md#-multi-user-and-isolation)).
-- **Conversations kept per user.** Each conversation is stored in Postgres with its full tool history, so the agent sees earlier tool results on later turns, and the sidebar lists past conversations to reopen, rename or delete. A stopped or failed turn never becomes part of the conversation. When the user leaves a conversation, a short summary goes into their long-term memory.
+- **Conversations kept per user.** Each conversation is stored in Postgres with its full tool history, so the agent sees earlier tool results on later turns, and the sidebar lists past conversations to reopen, rename or delete. A stopped or failed turn never becomes part of the conversation. When the user leaves a conversation, decisions and facts they mentioned along the way go into their long-term memory, in their own words.
 - **Stay signed in.** A signed session token in an HttpOnly cookie keeps the user signed in across reloads and tabs for 8 hours; signing out revokes it on the server.
 - **Cost control.** Per-account limits on questions and model tokens per minute and per day, sign-in rate limits, and an optional tool-result cache, all in Redis, with cost per user and per conversation visible in Phoenix (see [Cost control](governance.md#-cost-control)).
 - **Memory-aware suggestions.** Follow-up chips come from long-term memory (Qdrant) first, then from the tools just used.
