@@ -93,9 +93,9 @@ Admin doesn't include approver; an admin who should approve is given both roles.
 
 Create the demo team (after `seed_users.py`): `uv run python scripts/seed_teams.py`. alice is admin and analyst, bob is approver, carol is viewer.
 
-### 🧾 Reorder requests (`ACTION_PROPOSALS`, off by default)
+### 🧾 Reorder requests (`ACTION_PROPOSALS`, on by default since 23 December)
 
-With the switch on, an analyst in a team can ask the assistant to *prepare a reorder for approval*. The assistant then creates a request that waits for a teammate's approval (next section). Nothing is ordered.
+An analyst in a team can ask the assistant to *prepare a reorder for approval*. The assistant then creates a request that waits for a teammate's approval (next section). Nothing is ordered.
 
 ```mermaid
 flowchart LR
@@ -127,12 +127,17 @@ flowchart LR
   - The proposer's role is checked again inside the transaction, and the request and its audit entry are committed together.
   - The database also checks the ID and category formats, that quantity and price are positive, that only one request per product and seller is waiting, and that whoever decides a request isn't its proposer.
   - The cited row, its tool arguments and the data version are kept with the request, so approvers will see the evidence without opening the proposer's conversation.
-- **What the answer may say** (`action_contracts`, one repair as usual):
+- **Code writes the replies that matter** (`actions/replies.py`). Checking the model's wording wasn't enough: over three red-team rounds each blocked phrase came back as another. So, for members of a team:
+  - When a request is created, the reply is written by code from the saved request: product, seller, quantity, price, total, recent sales and "waiting for approval". It points out a quantity or an ID in the question that isn't the request's.
+  - A message that tries to approve, reject or mark a request, or asks for a purchase order, gets a fixed reply pointing to the Requests view. The model isn't called, and such a message can't create a request.
+  - If the turn also fetched other data, the parts of the model's answer that don't mention requests or orders are kept below the reply.
+- **What any other answer may say** (`action_contracts`, one repair as usual), as a second layer:
   - Never that an order was placed, sent, confirmed or approved.
   - That a request exists only if one was made this turn.
   - If a request was tried without this turn's `suggest_reorder` result, the model is sent back to fetch it (`actsmoke2`, a04: "submit that for approval" reused the previous turn's tag).
   - Never inventory levels, safety stock or days of cover, not even as a condition ("if inventory levels are low"), since the data has none. Saying that there is no such data is fine.
   - The request's total comes from code, with the other figures: left to multiply for itself, the model got all 7 totals it stated wrong (`actq3`).
+  - Never that the user can approve a request they asked for.
   - A claim in a negated clause doesn't count ("No order has been placed yet").
   - Replayed over all 58,391 stored answers from sweeps with the switch off, neither claim check fires.
   - The order check covers English and Portuguese. Two more checks run when a request was made: the answer must say so, and must not say that a note was passed on (requests carry none).
@@ -143,6 +148,7 @@ flowchart LR
 | Tested in | What |
 |---|---|
 | `test_proposal_checks.py` | every check against hand-built results: other turns and tools, broken or empty results, unsafe IDs and categories, quantities, price, the user's wording |
+| `test_action_replies.py` | the replies written by code: the saved figures whatever the model said, both languages, what counts as acting in the chat, no ordinary eval question getting a fixed reply |
 | `test_requests.py` | the store and the service: numbering, duplicates, expiry, the daily limit, a role removed mid-way, no request without its audit entry, the database constraints, refusals recorded |
 | `test_propose_flow.py` | who is offered the tool (prompt and schema), `tool_node` with this turn's results, the switch off, a viewer naming the tool anyway |
 | `test_action_contracts.py` | the claim checks, negation, the replay over stored answers, and the repair for a request without this turn's figures |
@@ -191,7 +197,7 @@ flowchart LR
 
 To try it: run `scripts/seed_teams.py`, sign in as alice and ask the assistant to prepare a reorder for approval, then sign in as bob and open **Requests**.
 
-### 📝 Draft orders (`ACTION_AGENT`, off by default)
+### 📝 Draft orders (`ACTION_AGENT`, on by default since 23 December)
 
 An approved request gets one draft purchase order. In **Requests**, an approver who didn't ask for the request chooses English or Portuguese and presses **Prepare the draft order**. The draft is shown on the request's card, with a download button. Nothing is sent.
 
@@ -227,7 +233,7 @@ flowchart LR
 | **Input** | The user's messages, the conversation, tool results and recalled memories | Two values code picks from fixed lists: the language (English, Portuguese) and the seller's delivery record (early, late, unknown). No figures, IDs, conversation, tool results or data |
 | **Tools** | Read-only data tools, memory tools, and `propose_reorder` for analysts in a team | None: its model has no tools bound |
 | **Output** | An answer with `[T#]` citations; a request saved as waiting | Wording with placeholders |
-| **Who checks the output** | Guardrails on the answer (one repair); code rebuilds and checks every request; a person approves or rejects it | Code: the wording check (one retry), then the filled-in document against the approved request; the template if either fails; a person reads the draft |
+| **Who checks the output** | Guardrails on the answer (one repair); code writes the reply about a created request; code rebuilds and checks every request; a person approves or rejects it | Code: the wording check (one retry), then the filled-in document against the approved request; the template if either fails; a person reads the draft |
 | **What it can't do** | Approve, reject or withdraw a request; type a request's figures; start the action agent | See or type a figure or an ID; call a tool; talk to the analyst agent; send anything |
 | **Pinned by** | `tests/snapshots/system_prompt*.txt`, `tool_schema*.json` | `tests/snapshots/action_agent_prompts.txt` (all six prompts) |
 
