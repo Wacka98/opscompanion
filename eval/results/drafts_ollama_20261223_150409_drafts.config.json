@@ -1,0 +1,10 @@
+{
+  "label": "drafts",
+  "runs": 5,
+  "backend": "ollama",
+  "model": "gpt-oss:20b",
+  "git_commit": "e14f01c",
+  "git_dirty": false,
+  "prompts_sha256": "30fd028b5f5c3f18",
+  "requests": 4
+}
