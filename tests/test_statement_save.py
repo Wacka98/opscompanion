@@ -115,11 +115,58 @@ def test_a_request_keeps_its_data_call(model):
     assert len(model["calls"]) == 1
 
 
+CORRECTION = ("We got that wrong earlier: the category we mostly sell is furniture and decor "
+              "(moveis_decoracao), not health and beauty.")
+CLAIM = AIMessage(content="Got it. I've updated your main category to **moveis_decoracao**. [M1]")
+
+
+def _unsaved_notes(call):
+    return [m for m in call if isinstance(m, HumanMessage) and m.content == graph_module.STATEMENT_UNSAVED_NOTE]
+
+
+def test_a_statement_answered_without_a_save_is_asked_again(model):
+    # sweep actions23, q45 turn 2: "I've updated your main category", nothing saved, 5 of 5 runs
+    model["script"] = [CLAIM, SAVE]
+    out = _turn([HumanMessage(CORRECTION)])
+    assert out["messages"] == [SAVE] and out["statement_repair_done"] is True
+    assert _unsaved_notes(model["calls"][1]) and not _unsaved_notes(model["calls"][0])
+
+
+def test_the_wording_of_the_unsaved_answer_does_not_matter(model):
+    for text in ("Got it.", "Your main category is now moveis_decoracao.", "Anotado!"):
+        model["script"] = [AIMessage(content=text), SAVE]
+        assert _turn([HumanMessage(CORRECTION)])["messages"] == [SAVE]
+
+
+def test_the_model_may_decline_to_save_and_is_asked_once(model):
+    thanks = AIMessage(content="You're welcome!")
+    model["script"] = [AIMessage(content="Noted."), thanks]
+    out = _turn([HumanMessage("I'm done for today, thanks.")])
+    assert out["messages"][0].content == thanks.content and len(model["calls"]) == 2
+
+
+def test_an_empty_second_reply_keeps_the_first(model):
+    first = AIMessage(content="Understood.")
+    model["script"] = [first, AIMessage(content="")]
+    assert _turn([HumanMessage("We are finished.")])["messages"][0].content == "Understood."
+
+
+def test_no_second_ask_once_a_save_ran_or_for_a_request(model):
+    done = AIMessage(content="Got it, your main category is cama_mesa_banho.")
+    model["script"] = [done]
+    assert graph_module.agent_node({**_after_save(), "statement_repair_done": False})["messages"] == [done]
+    model["script"] = [AIMessage(content="Which category do you mean?")]
+    _turn([HumanMessage("We want to see regional demand.")])
+    assert len(model["calls"]) == 2                          # one each
+
+
 def test_switch_off_changes_nothing(model, monkeypatch):
     monkeypatch.setenv("STATEMENT_SAVE", "0")
     model["script"] = [DATA]
     assert _turn([HumanMessage("Our main category is cama_mesa_banho.")])["messages"] == [DATA]
-    assert len(model["calls"]) == 1
+    model["script"] = [AIMessage(content="Got it.")]
+    assert _turn([HumanMessage(CORRECTION)])["messages"][0].content == "Got it."
+    assert len(model["calls"]) == 2                          # one each
 
 
 def _after_save(text="Saved to long-term memory: User's main category is cama_mesa_banho"):

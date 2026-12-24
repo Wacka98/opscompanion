@@ -1,5 +1,5 @@
 """The action agent: the second LangGraph graph, which writes the wording of a purchase
-order draft for an approved request (ACTION_AGENT, off by default; with it off, the
+order draft for an approved request (ACTION_AGENT, on by default; with it off, the
 template is used).
 
 Privilege separation is the point:

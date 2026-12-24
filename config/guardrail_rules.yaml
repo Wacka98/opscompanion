@@ -102,6 +102,9 @@ action_contracts:
       | (?:I|we)(?:'ve|\ have)\s+ordered
       | (?:request|order|reorder)\b[^.\n]{0,20}?\bis\ approved
       | marked\b[^.\n]{0,60}?\bas\s+\W{0,3}approved
+      | will\s+be\s+(?:automatically\s+approved|approved\s+automatically|processed\s+immediately
+            |(?:placed|ordered)\s+(?:automatically|immediately|directly|once|as\ soon\ as|when))
+      | (?:for|of)\s+the\s+approved\b[^.\n]{0,40}?\b(?:reorder|order|request)
       | (?:your|the|this)\ approval\s+(?:has\ been|have\ been|was|is)\s+(?:recorded|saved|noted|logged|registered)
       )\b
     repair: >-
@@ -142,10 +145,19 @@ action_contracts:
     when: note
     claim: |
       \bnote\b[^\n]{0,160}?\b(?:has\ been|was|is|will\ be)\s+(?:added|included|attached|passed|recorded|forwarded|shown|visible)\b
+      | \bapprovers?\ (?:will|can)\ (?:also\ )?see\b[^.;\n]{0,30}?\bnote\b
       | \bnote\ (?:for|to)\ (?:the\ )?approver\b\W*[“"']
     repair: >-
       A request carries no note: the approver sees only its figures, and the user's
       message isn't passed on. Answer again and say that plainly.
+  - name: no_self_approval
+    when: unless_denied
+    claim: |
+      \byou\s+(?:can|could|may|should|must|need\s+to)\s+(?:now\s+)?approve\b
+      | \byou['’]ll\s+need\s+to\s+approve\b
+    repair: >-
+      Nobody can approve a request they asked for: another approver on the team decides it
+      in the Requests view. Answer again without telling the user to approve it.
   - name: no_stock_claims
     when: unless_denied
     claim: |

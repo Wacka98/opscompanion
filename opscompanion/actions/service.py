@@ -19,7 +19,7 @@ import json
 import logging
 
 from opscompanion import audit, rbac
-from opscompanion.actions import actor, checks, store
+from opscompanion.actions import actor, checks, replies, store
 from opscompanion.actions.checks import Problem
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,9 @@ def propose(args: dict, tool_refs: dict, user_id: str | None = None, question: s
         return _refused([Problem("not_allowed")])
 
     try:
-        if not checks.asked_for_request(question):
+        if replies.chat_action(question):
+            proposal, problems = None, [Problem("decided_elsewhere")]
+        elif not checks.asked_for_request(question):
             proposal, problems = None, [Problem("not_asked")]
         else:
             proposal, problems = checks.check(args, tool_refs)

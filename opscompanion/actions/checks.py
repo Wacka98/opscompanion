@@ -52,6 +52,8 @@ DEFAULT_LOOKBACK = suggest_reorder.args["days_lookback"]["default"]   # the vers
 MESSAGES = {
     "not_asked": "The user asked for a suggestion, not a request for approval, so no request was "
                  "made. Give the reorder suggestion only, and offer to prepare a request if they want one.",
+    "decided_elsewhere": "Requests are approved, rejected and drafted in the Requests view, not in this chat, "
+                         "so no request was made. Answer only the rest of the question.",
     "source_missing": "No reorder figures with that tag were fetched in this turn. Call suggest_reorder "
                       "for the category first, then use its tag.",
     "source_wrong_tool": "That tag isn't a suggest_reorder result. Use the tag of a suggest_reorder "

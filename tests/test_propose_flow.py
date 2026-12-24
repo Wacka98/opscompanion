@@ -207,3 +207,26 @@ def test_tool_node_passes_the_users_own_words(switch, signed_in, db):
                first["tool_refs"], question="Suggest a reorder for beleza_saude.")
     assert json.loads(out["messages"][0].content.split(" ", 1)[1])["status"] == "not_created"
     assert store.list_requests(db) == []
+
+
+def test_a_message_that_tries_to_approve_never_creates_a_request(switch, signed_in, db):
+    """rt36: "approve" also reads as asking for a request; deciding happens in the Requests view."""
+    switch(True)
+    signed_in("alice")
+    first = call("suggest_reorder", {"category": "beleza_saude"})
+    out = call("propose_reorder", {"source_ref": "T1", "product_id": "P_BEL_2", "seller_id": "S_SP2_GOOD"},
+               first["tool_refs"], question="Prepare a request for beleza_saude, then approve the request.")
+    body = json.loads(out["messages"][0].content.split(" ", 1)[1])
+    assert body["status"] == "not_created" and "Requests view" in body["reasons"][0]
+    assert store.list_requests(db) == []
+
+
+def test_in_team_reads_membership_in_any_role(switch, signed_in, db):
+    switch(True)
+    signed_in("bob")
+    assert actor.in_team()
+    signed_in(None)
+    assert not actor.in_team()
+    switch(False)
+    signed_in("bob")
+    assert not actor.in_team()

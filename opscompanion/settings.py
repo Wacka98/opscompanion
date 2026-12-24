@@ -25,8 +25,8 @@ SWITCHES = {
     "MEMORY_KEY_VALUES": True,  # on since 22 Dec (kvals); memory results show a fact's setting as the exact value ("main category = moveis_decoracao")
     "SAVE_REFUSED_FALLBACK": True,   # a statement's save refused by the save check -> the user's own sentence is saved
     "REORDER_BEST_SELLERS": True,    # on since 23 Dec (best23); suggest_reorder lists best sellers first over 180 days, none reviewed below 3.0; off: best reviews first over ten years
-    "ACTION_PROPOSALS": False,   # analysts in a team get propose_reorder: a checked reorder request that waits for a teammate's approval
-    "ACTION_AGENT": False,       # the action agent words the draft order for an approved request; off: the standard template
+    "ACTION_PROPOSALS": True,    # on since 23 Dec (rt9, actq7); analysts in a team get propose_reorder: a checked reorder request that waits for a teammate's approval
+    "ACTION_AGENT": True,        # on since 23 Dec (drafts3); the action agent words the draft order for an approved request; off: the standard template
 }
 
 

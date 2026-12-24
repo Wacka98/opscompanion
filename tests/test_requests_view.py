@@ -44,6 +44,7 @@ def db(monkeypatch, fixture_db):
                         lambda: psycopg.connect(URL, options=f"-c search_path={schema}"))
     monkeypatch.setattr(evidence, "data_version", lambda: "1234:5678")
     monkeypatch.setenv("ACTION_PROPOSALS", "1")
+    monkeypatch.setenv("ACTION_AGENT", "0")   # the template; tests that need the agent turn it on
     drafts.ensure_schema()          # requests, then drafts, as at sign-in
     for u in ("alice", "bob", "carol", "dana"):
         accounts.create_user(u, f"password-{u}")
@@ -184,7 +185,7 @@ def test_an_approver_prepares_the_draft_and_everyone_sees_it():
     assert at.success[0].value == "The draft order for request 1 is ready."
     assert "Quantidade: 40 unidades" in at.code[0].value and "Total: R$ 1.200,00" in at.code[0].value
     assert "It hasn't been sent." in text(at) and button(at, "Prepare the draft order") is None
-    assert drafts.for_team(r.team_id)[r.request_id].source == "template"      # the switch is off
+    assert drafts.for_team(r.team_id)[r.request_id].source == "template"      # the test turns the agent off
     assert "Quantidade: 40 unidades" in page("carol").code[0].value
 
 

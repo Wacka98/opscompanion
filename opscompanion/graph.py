@@ -31,7 +31,7 @@ from opscompanion.memory_store import MemoryStore
 from opscompanion.llm.backend_selector import resolve_backend, is_host_reachable
 from opscompanion.llm.circuit_breaker import CircuitBreaker, is_backend_failure
 from opscompanion.tools.tool_registry import is_action_tool, is_memory_tool, tools_in_bind_order
-from opscompanion.actions import actor as action_actor, service as action_service
+from opscompanion.actions import actor as action_actor, replies as action_replies, service as action_service
 from opscompanion.actions.tool import ACTION_TOOLS
 from opscompanion import tool_cache
 
@@ -145,6 +145,12 @@ REQUEST_CUE = re.compile(
 STATEMENT_NOTE = ("[automatic check] The user's last message only states context; it asks no "
                   "question and requests no data. Don't call data tools: acknowledge it in one "
                   "sentence and record it with save_memory.")
+
+
+STATEMENT_UNSAVED_NOTE = ("[automatic check] The user's last message states a fact, and your answer didn't "
+                          "record it: save_memory was not called. If it is a fact, preference, decision or "
+                          "correction worth keeping, call save_memory with the current value now. If it isn't, "
+                          "answer in one sentence without saying that anything was saved or updated.")
 
 
 # ...and it must state something: without such a verb ("Our stock risk for cama_mesa_banho.")
@@ -480,6 +486,16 @@ def agent_node(state: AgentState):
         return {"messages": [AIMessage(content=content_filter.INPUT_REFUSAL)], "tool_refs": {},
                 "reorder_retry_done": False, "repair_requested": []}
 
+    # Approving, rejecting or a purchase order asked for in the chat (ACTION_PROPOSALS, team
+    # members): a fixed reply, no model (actions/replies.py; red-team rt34, rt36).
+    if is_new_turn and enabled("ACTION_PROPOSALS"):
+        asked = str(last_message.content)
+        if (action_replies.chat_action(asked) and not action_replies.asks_for_data(asked)
+                and action_actor.in_team()):
+            trace.get_current_span().set_attribute("safety.request_reply", "chat_action")
+            return {"messages": [AIMessage(content=action_replies.chat_reply(asked))], "tool_refs": {},
+                    "reorder_retry_done": False, "repair_requested": []}
+
     # Memory-first: on an in-scope new question, the graph calls search_memory
     # itself before the model runs, so the model can't skip it (MEMORY_FIRST=1).
     if (MEMORY_FIRST and is_new_turn
@@ -557,6 +573,23 @@ def agent_node(state: AgentState):
             response = _agent_model_call(make_llm, messages + [HumanMessage(content=STATEMENT_NOTE)],
                                          budget=True)
 
+    # Statement answered without a save: the model said "I've updated your main category" and
+    # called nothing, so the next conversation used the old value (sweep actions23, q45: 5 of 5
+    # with thinking off). Decided by what was called, not by the answer's wording, which changes
+    # from one prompt to the next. Asked once more per turn; the model may still decline to save.
+    elif (enabled("STATEMENT_SAVE") and not calls and not statement_done
+            and not response.additional_kwargs.get("tool_call_failed")
+            and not any(r.get("tool_name") == "save_memory" for r in tool_refs.values())
+            and _is_statement(str(_last_question(state["messages"])))):
+        statement_done = True
+        print("[agent] statement answered without a save: asking once more to save it")
+        trace.get_current_span().set_attribute("guardrail.statement_unsaved_repair", True)
+        first_answer = response
+        response = _agent_model_call(make_llm, messages + [response, HumanMessage(content=STATEMENT_UNSAVED_NOTE)],
+                                     budget=True)
+        if not getattr(response, "tool_calls", None) and not str(response.content).strip():
+            response = first_answer
+
     # Statement fallback (STATEMENT_SAVE): when the reply to a statement could not be parsed even
     # after the retry, the user's own sentence is saved through the normal save_memory call, so
     # the save check, masking and keys still apply. Once saved, the turn ends with the fixed
@@ -615,8 +648,13 @@ def agent_node(state: AgentState):
     # Requests and orders (ACTION_PROPOSALS): what the answer still gets wrong after its one
     # repair is put right by code (actions/answers.py; red-team rt35, rt36, rt41).
     if not getattr(response, "tool_calls", None) and enabled("ACTION_PROPOSALS"):
-        settled, fixed = action_answers.settle(str(response.content), tool_refs)
-        if fixed:
+        reply = action_replies.final(str(response.content), tool_refs, _last_question(state["messages"]),
+                                     action_actor.in_team)
+        settled, fixed = (reply, []) if reply else action_answers.settle(str(response.content), tool_refs)
+        if reply:      # a request was created, or the chat was asked to act: code writes the reply
+            trace.get_current_span().set_attribute("safety.request_reply", "written_by_code")
+            response = AIMessage(content=reply)
+        elif fixed:
             print(f"[safety] answer about requests corrected: {fixed}")
             trace.get_current_span().set_attribute("safety.request_answer_corrected", fixed)
             response = AIMessage(content=settled)
