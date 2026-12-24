@@ -18,6 +18,7 @@ from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 import httpx
+from groq import APITimeoutError
 from opentelemetry import trace
 from typing_extensions import TypedDict
 from opscompanion.tools import tools as tool_impls
@@ -65,7 +66,7 @@ OLLAMA_TEMPERATURE = float(os.environ.get("OLLAMA_TEMPERATURE", "0"))
 OLLAMA_NUM_PREDICT_THINKING = int(os.environ.get("OLLAMA_NUM_PREDICT_THINKING", "2048"))
 OLLAMA_NUM_PREDICT_OFF = int(os.environ.get("OLLAMA_NUM_PREDICT_OFF", "1024"))
 OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))   # full history peaks ~5-8k with the window
-OLLAMA_TIMEOUT = int(os.environ.get("OLLAMA_TIMEOUT", "300"))
+OLLAMA_TIMEOUT = int(os.environ.get("OLLAMA_TIMEOUT", "180"))   # seconds of silence, at most LLM_CALL_HARD_TIMEOUT
 OLLAMA_SUMMARY_TIMEOUT = int(os.environ.get("OLLAMA_SUMMARY_TIMEOUT", "60"))
 OLLAMA_REASONING_EFFORT_ON = os.environ.get("OLLAMA_REASONING_EFFORT_ON", "high")
 OLLAMA_REASONING_EFFORT_OFF = os.environ.get("OLLAMA_REASONING_EFFORT_OFF", "low")
@@ -122,6 +123,11 @@ class AgentState(TypedDict):
 
 _llm_executor = ThreadPoolExecutor(max_workers=4)
 LLM_CALL_HARD_TIMEOUT = int(os.environ.get("LLM_CALL_HARD_TIMEOUT", "180"))
+# Every model client needs an HTTP timeout too. A call whose caller has given up keeps its thread,
+# one of the four above, until its client gives up as well; without a timeout, four hung calls
+# stopped every later one, the Groq fallback's included, until a restart.
+CONNECT_TIMEOUT = 10   # seconds to reach the Ollama machine at all
+GROQ_TRIES = 3         # the Groq client sends a timed-out request twice more
 GUARDRAIL_REPAIR = enabled("GUARDRAIL_REPAIR")
 MEMORY_FIRST = enabled("MEMORY_FIRST")
 MEMORY_TOPICS = re.compile(
@@ -179,15 +185,31 @@ def _is_statement(text: str) -> bool:
     return (bool(STATEMENT_START.match(t)) and "?" not in t and not REQUEST_CUE.search(t)
             and bool(STATEMENT_VERB.search(t)))
 
+
+def _ollama_http(limit: float) -> dict:
+    """client_kwargs for ChatOllama: give up after `limit` seconds of silence, the time its caller
+    waits. ChatOllama has no timeout setting and silently ignores one. Giving up closes the
+    connection, so Ollama stops working on the answer; if it was still loading the model it drops
+    the load, so a limit must be longer than a cold start (about 5 s for gpt-oss:20b)."""
+    return {"timeout": httpx.Timeout(limit, connect=min(CONNECT_TIMEOUT, limit))}
+
+
+def _groq_timeout(limit: float) -> float:
+    """ChatGroq's timeout for one try, so that all of them fit in `limit`, the time its caller
+    waits. Without one, LangChain switches off the Groq client's own default of 60 s."""
+    return limit / GROQ_TRIES
+
+
 def _invoke_with_hard_timeout(llm, messages, timeout: int = LLM_CALL_HARD_TIMEOUT):
-    """Application-level timeout that doesn't depend on the client library's
-    own timeout param being correctly wired. The abandoned thread keeps
-    running until the process exits, which is acceptable for a batch eval."""
+    """The model's reply, or TimeoutError once `timeout` seconds have passed or its client has
+    given up. A timed-out call keeps its thread until its client gives up too (_ollama_http,
+    _groq_timeout); one still waiting for a thread is dropped."""
     future = _llm_executor.submit(contextvars.copy_context().run, llm.invoke, messages)
     try:
         return future.result(timeout=timeout)
-    except FutureTimeoutError:
-        raise TimeoutError(f"LLM call exceeded hard timeout of {timeout}s")
+    except (FutureTimeoutError, httpx.TimeoutException, APITimeoutError) as e:
+        future.cancel()
+        raise TimeoutError(f"no reply from the model ({type(e).__name__}, limit {timeout}s)") from e
 
 # ── LLM builder ─────────────────────────────────────────────
 def build_llm(thinking: bool = False, backend: str | None = None, actions: bool = False):
@@ -199,6 +221,7 @@ def build_llm(thinking: bool = False, backend: str | None = None, actions: bool 
             temperature=GROQ_TEMPERATURE,
             max_tokens=GROQ_MAX_TOKENS_ON if thinking else GROQ_MAX_TOKENS_OFF,
             api_key=_rate_limiter.active_key,
+            timeout=_groq_timeout(LLM_CALL_HARD_TIMEOUT),
             reasoning_format="parsed",
             reasoning_effort=GROQ_REASONING_EFFORT_ON if thinking else GROQ_REASONING_EFFORT_OFF,
         )
@@ -209,7 +232,7 @@ def build_llm(thinking: bool = False, backend: str | None = None, actions: bool 
             temperature=OLLAMA_TEMPERATURE,
             num_predict=OLLAMA_NUM_PREDICT_THINKING if thinking else OLLAMA_NUM_PREDICT_OFF,
             num_ctx=OLLAMA_NUM_CTX,
-            timeout=OLLAMA_TIMEOUT,
+            client_kwargs=_ollama_http(min(OLLAMA_TIMEOUT, LLM_CALL_HARD_TIMEOUT)),
             reasoning=OLLAMA_REASONING_EFFORT_ON if thinking else OLLAMA_REASONING_EFFORT_OFF,
         )
     return llm.bind_tools(TOOLS + ACTION_TOOLS if actions else TOOLS)
@@ -451,7 +474,7 @@ def _safeguard_llm(backend: str):
     return ChatOllama(model=CONTENT_FILTER_OLLAMA_MODEL,
                       base_url=f"http://{OLLAMA_REMOTE_HOST}:{OLLAMA_REMOTE_PORT}",
                       temperature=0, num_predict=CONTENT_FILTER_MAX_TOKENS, num_ctx=OLLAMA_NUM_CTX,
-                      timeout=CONTENT_FILTER_TIMEOUT, reasoning="low")
+                      client_kwargs=_ollama_http(CONTENT_FILTER_TIMEOUT), reasoning="low")
 
 
 def _safeguard_classify(policy: str, text: str) -> str:
@@ -809,6 +832,7 @@ def _summary_llm(backend: str):
             temperature=GROQ_TEMPERATURE,
             max_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
             api_key=_rate_limiter.active_key,
+            timeout=_groq_timeout(OLLAMA_SUMMARY_TIMEOUT),
             reasoning_effort=GROQ_SUMMARY_REASONING_EFFORT,
         )
     return ChatOllama(
@@ -817,7 +841,7 @@ def _summary_llm(backend: str):
         temperature=OLLAMA_TEMPERATURE,
         num_predict=SUMMARY_MAX_OUTPUT_TOKENS,
         num_ctx=OLLAMA_NUM_CTX,
-        timeout=OLLAMA_SUMMARY_TIMEOUT,
+        client_kwargs=_ollama_http(OLLAMA_SUMMARY_TIMEOUT),
         reasoning=OLLAMA_REASONING_EFFORT_OFF,
     )
 

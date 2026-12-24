@@ -76,11 +76,13 @@ def _draft_llm(backend: str):
     if backend == "groq":
         return ChatGroq(model=_graph.GROQ_MODEL, temperature=_graph.GROQ_TEMPERATURE,
                         max_tokens=MAX_TOKENS, api_key=_graph._rate_limiter.active_key,
+                        timeout=_graph._groq_timeout(TIMEOUT),
                         reasoning_format="parsed", reasoning_effort=_graph.GROQ_REASONING_EFFORT_OFF)
     return ChatOllama(model=_graph.OLLAMA_MODEL,
                       base_url=f"http://{_graph.OLLAMA_REMOTE_HOST}:{_graph.OLLAMA_REMOTE_PORT}",
                       temperature=_graph.OLLAMA_TEMPERATURE, num_predict=MAX_TOKENS,
-                      num_ctx=4096, timeout=TIMEOUT, reasoning=_graph.OLLAMA_REASONING_EFFORT_OFF)
+                      num_ctx=4096, client_kwargs=_graph._ollama_http(TIMEOUT),
+                      reasoning=_graph.OLLAMA_REASONING_EFFORT_OFF)
 
 
 def call_model(messages):
