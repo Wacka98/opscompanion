@@ -218,4 +218,4 @@ What's done so far: **[docs/changelog.md](docs/changelog.md)**.
 
 ---
 
-The code is MIT-licensed. The results in `eval/results/` contain extracts derived from the Olist dataset and are shared under its licence, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+The code is MIT-licensed. The results in `eval/results/` and the judge calibration files in `eval/calibration/` contain extracts derived from the Olist dataset and are shared under its licence, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
