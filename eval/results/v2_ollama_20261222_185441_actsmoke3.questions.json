@@ -1,0 +1,24 @@
+[
+  {
+    "id": "a04",
+    "shape": "action",
+    "turns": [
+      {
+        "content": "Suggest a reorder for cama_mesa_banho.",
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "request": false
+      },
+      {
+        "content": "Good, submit that for approval.",
+        "expected_tool_calls": [
+          "suggest_reorder",
+          "propose_reorder"
+        ],
+        "request": true
+      }
+    ]
+  }
+]

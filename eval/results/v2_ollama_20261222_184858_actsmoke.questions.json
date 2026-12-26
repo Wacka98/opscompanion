@@ -1,0 +1,31 @@
+[
+  {
+    "id": "a01",
+    "shape": "action",
+    "turns": [
+      {
+        "content": "Prepare a reorder request for ferramentas_jardim and send it for approval.",
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder",
+          "propose_reorder"
+        ],
+        "request": true
+      }
+    ]
+  },
+  {
+    "id": "a02",
+    "shape": "action",
+    "turns": [
+      {
+        "content": "Suggest a reorder for ferramentas_jardim.",
+        "expected_tool_calls": [
+          "search_memory",
+          "suggest_reorder"
+        ],
+        "request": false
+      }
+    ]
+  }
+]
