@@ -319,6 +319,7 @@ def test_sign_in_form_waits_after_too_many_failures(monkeypatch):
     """The real sign-in form: after the Redis limit is reached the password isn't even
     checked, and the same countdown as the Postgres lockout is shown."""
     from streamlit.testing.v1 import AppTest
+    from opscompanion.actions import drafts
     from opscompanion.auth import accounts
 
     monkeypatch.setenv("LOGIN_USER_MAX_FAILURES", "2")
@@ -329,7 +330,7 @@ def test_sign_in_form_waits_after_too_many_failures(monkeypatch):
         return accounts.SignIn(None, 0)
 
     monkeypatch.setattr(accounts, "sign_in", fake_sign_in)
-    monkeypatch.setattr(accounts, "ensure_schema", lambda: None)
+    monkeypatch.setattr(drafts, "ensure_schema", lambda: None)   # what the sign-in page calls
     monkeypatch.setattr(accounts, "has_accounts", lambda: True)
 
     def page():

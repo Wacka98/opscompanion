@@ -97,7 +97,8 @@ def test_only_fixed_inputs(language, delivery):
 
 
 @pytest.mark.parametrize("backend", ["ollama", "groq"])
-def test_its_model_has_no_tools(backend):
+def test_its_model_has_no_tools(backend, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")      # lets ChatGroq build; nothing is sent
     llm = agent._draft_llm(backend)
     assert not getattr(llm, "kwargs", {}).get("tools")
     assert type(llm).__name__ in ("ChatOllama", "ChatGroq")      # a plain model, not a RunnableBinding

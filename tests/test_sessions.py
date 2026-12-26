@@ -209,9 +209,10 @@ def _page():
 
 def test_sign_in_issues_a_cookie_code_and_sign_out_revokes(monkeypatch):
     from streamlit.testing.v1 import AppTest
+    from opscompanion.actions import drafts
 
     monkeypatch.setattr(accounts, "sign_in", lambda u, p: accounts.SignIn(ALICE, 0))
-    monkeypatch.setattr(accounts, "ensure_schema", lambda: None)
+    monkeypatch.setattr(drafts, "ensure_schema", lambda: None)   # what the sign-in page calls
     monkeypatch.setattr(accounts, "has_accounts", lambda: True)
     at = AppTest.from_function(_page, default_timeout=30).run()
     at.text_input[0].input("alice")
