@@ -1,4 +1,4 @@
-"""Circuit breaker in front of Redis (opscompanion/limits.py): a hung Redis costs
+"""Circuit breaker in front of Redis (opscompanion/usage/limits.py): a hung Redis costs
 one timeout, then calls are skipped at once and every caller keeps its usual
 fail-closed or fail-open result. Uses a real socket that accepts connections but
 never answers, and the real Redis (REDIS_URL) where one is needed."""
@@ -12,7 +12,8 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-from opscompanion import limits, sessions
+from opscompanion.usage import limits
+from opscompanion.auth import sessions
 from opscompanion.llm.circuit_breaker import CLOSED, OPEN, CircuitBreaker
 
 URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")

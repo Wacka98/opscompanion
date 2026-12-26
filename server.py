@@ -7,7 +7,7 @@ saying where to open the app.
 
 Streamlit's st.App runs app.py exactly as `streamlit run app.py` does and also
 serves /oc-auth/session and /oc-auth/clear, which set and remove the HttpOnly
-session cookie (see opscompanion/sessions.py). `streamlit run app.py` still
+session cookie (see opscompanion/auth/sessions.py). `streamlit run app.py` still
 works; you just stay signed in only until the page is reloaded.
 """
 import contextlib
@@ -19,7 +19,7 @@ load_dotenv()
 
 from streamlit.starlette import App  # noqa: E402
 
-from opscompanion import sessions  # noqa: E402
+from opscompanion.auth import sessions  # noqa: E402
 
 
 @contextlib.asynccontextmanager

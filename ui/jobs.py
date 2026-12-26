@@ -7,11 +7,12 @@ import streamlit as st
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 from agent import RECURSION_LIMIT
-from opscompanion import limits, pii_vault, threads
-from opscompanion.db import _default_engine, use_engine
+from opscompanion.usage import limits
+from opscompanion.storage import pii_vault, threads
+from opscompanion.storage.db import _default_engine, use_engine
 from opscompanion.actions.actor import use_actor
-from opscompanion.memory_store import use_tenant
-from opscompanion.observability import trace_ids, turn_span
+from opscompanion.memory.memory_store import use_tenant
+from opscompanion.telemetry.observability import trace_ids, turn_span
 from ui.config import UI_TIMEOUT, TOOL_LABELS, TIPS
 from ui.helpers import clean_content, extract_steps, short_args
 from ui.threads import store
@@ -115,7 +116,7 @@ def start_job(prompt: str, thinking: bool, admitted: bool = False):
     use_actor(ss.get("user_id"))   # who may be offered propose_reorder (ACTION_PROPOSALS)
     # Personal data becomes this tenant's tokens before anything stores or sends it: the
     # conversation, its title, memory, traces and the model see "[phone:1]", only the
-    # owner's screen shows the number (opscompanion/pii_vault.py).
+    # owner's screen shows the number (opscompanion/storage/pii_vault.py).
     stored = pii_vault.tokenize(prompt, ss.get("tenant_id"))
     convs = store()
     if ss.get("thread_id"):

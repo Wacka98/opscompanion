@@ -7,7 +7,7 @@ import uuid
 from langchain_core.tools import tool
 
 from opscompanion.guardrails.guardrails import validate_tool_input
-from opscompanion.memory_store import MemoryStore
+from opscompanion.memory.memory_store import MemoryStore
 from opscompanion.settings import enabled
 from opscompanion.tools.data import (  # noqa: F401  (re-exported)
     REGIONAL_TOP_N, _SELLER_METRICS_SQL, _all_categories,
@@ -35,13 +35,13 @@ def search_memory(query_text: str) -> str:
     without saving anything. Use this when you need to check whether
     something was previously decided or recorded — do NOT use save_memory
     for checking, only for recording new facts."""
-    from opscompanion.memory_store import search_with_references
+    from opscompanion.memory.memory_store import search_with_references
     hits = search_with_references(_memory_store.retrieve_relevant, query_text, 3, 0.3)
     if not hits:
         return "No relevant memories found."
     dates = _memory_store.created_at_for(hits)
     hits = sorted(hits, key=lambda h: dates.get(h, ""), reverse=True)
-    from opscompanion.memory_store import format_recency
+    from opscompanion.memory.memory_store import format_recency
     return "Relevant memories (newest first):\n" + format_recency(hits, dates, enabled("MEMORY_KEY_VALUES"))
 
 

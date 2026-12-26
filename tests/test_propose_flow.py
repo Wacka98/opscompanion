@@ -15,7 +15,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 import opscompanion.graph as graph_module
-from opscompanion import accounts, teams
+from opscompanion.auth import accounts, teams
 from opscompanion.actions import actor, store
 from opscompanion.prompting.prompts import SYSTEM_PROMPT, SYSTEM_PROMPT_ACTIONS
 

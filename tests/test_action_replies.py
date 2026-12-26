@@ -12,8 +12,8 @@ from opscompanion.actions import actor, replies
 from opscompanion.guardrails.guardrails import verify_response
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval"))
-import action_questions  # noqa: E402
-import eval_questions_v2  # noqa: E402
+from questions import action_questions  # noqa: E402
+from questions import eval_questions_v2  # noqa: E402
 
 ROW = {"product_id": "P_1", "category": "beleza_saude", "best_seller_id": "S_1", "units_sold_lookback": 97,
        "recommended_qty": 126.0, "seller_review_score": 4.2, "seller_avg_delay": -3.0, "confidence": "HIGH_CONFIDENCE"}

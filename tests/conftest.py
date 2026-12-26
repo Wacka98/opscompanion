@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 # modules read REDIS_URL, DATABASE_URL and QDRANT_API_KEY when they are imported.
 load_dotenv()
 
-from opscompanion import db
+from opscompanion.storage import db
 from tests.olist_fixture import build
 
 REAL_DB = Path(db.DEFAULT_DB_PATH)

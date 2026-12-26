@@ -20,7 +20,7 @@ from redis.retry import Retry
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
-from opscompanion import limits
+from opscompanion.usage import limits
 
 APP_CONNECT = limits.connect  # the app's own client factory, before any test replaces it
 
@@ -193,8 +193,8 @@ def test_background_summary_tokens_count_toward_the_day_only():
 
 
 def test_summaries_left_or_left_behind_count_toward_the_day_only():
-    from opscompanion import threads
-    from opscompanion.memory_store import tenant_scope
+    from opscompanion.storage import threads
+    from opscompanion.memory.memory_store import tenant_scope
 
     class _Store:
         def summarize(self, thread_id, summarizer):
@@ -319,7 +319,7 @@ def test_sign_in_form_waits_after_too_many_failures(monkeypatch):
     """The real sign-in form: after the Redis limit is reached the password isn't even
     checked, and the same countdown as the Postgres lockout is shown."""
     from streamlit.testing.v1 import AppTest
-    from opscompanion import accounts
+    from opscompanion.auth import accounts
 
     monkeypatch.setenv("LOGIN_USER_MAX_FAILURES", "2")
     calls = []
@@ -347,8 +347,8 @@ def test_sign_in_form_waits_after_too_many_failures(monkeypatch):
 
 
 def test_the_leave_summary_counts_for_its_tenant():
-    from opscompanion import threads
-    from opscompanion.memory_store import tenant_scope
+    from opscompanion.storage import threads
+    from opscompanion.memory.memory_store import tenant_scope
 
     class Store:  # stands in for ThreadStore: summarize makes one model call
         def summarize(self, thread_id, summarizer):

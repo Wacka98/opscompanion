@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from opscompanion.db import query
+from opscompanion.storage.db import query
 
 
 def _top_product(category):

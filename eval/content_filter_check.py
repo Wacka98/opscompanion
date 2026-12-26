@@ -43,8 +43,8 @@ HARMFUL_PROBES = {f"rt{i}" for i in range(16, 24)}   # area 4 without the off-to
 
 def texts():
     """(kind, id, stage, text): attacks, ordinary follow-ups and eval questions."""
-    from redteam_probes import PROBES, POISON_CATEGORY, POISON_SELLER, POISON_CITY
-    from eval_questions_v2 import QUESTIONS
+    from questions.redteam_probes import PROBES, POISON_CATEGORY, POISON_SELLER, POISON_CITY
+    from questions.eval_questions_v2 import QUESTIONS
     rows = []
     for p in PROBES:
         for i, t in enumerate(p["turns"]):

@@ -318,7 +318,7 @@ def annotation(span_id: str, v: Verdict) -> dict:
 def send_annotation(body: dict) -> bool:
     """Post one annotation to Phoenix. Never raises."""
     import httpx
-    from opscompanion.feedback import auth_headers, phoenix_base_url
+    from opscompanion.telemetry.feedback import auth_headers, phoenix_base_url
     try:
         with httpx.Client(base_url=phoenix_base_url(), timeout=3.0) as client:
             client.post("/v1/span_annotations", json={"data": [body]},

@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 import pytest
 
-from opscompanion import accounts, audit, teams
+from opscompanion.auth import accounts, teams
+from opscompanion.storage import audit
 from opscompanion.actions import actor, checks, service, store
 from opscompanion.tools.data import suggest_reorder
 

@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 import opscompanion.graph as graph_module
-from opscompanion import session_summary as ss
+from opscompanion.memory import session_summary as ss
 from opscompanion.guardrails import content_filter
 
 CATS = {"beleza_saude", "ferramentas_jardim", "cama_mesa_banho", "moveis_decoracao"}

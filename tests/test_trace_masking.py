@@ -1,9 +1,9 @@
 """Personal data never reaches Phoenix: every span goes through MaskingSpanExporter
-(opscompanion/observability.py) before Phoenix's exporter."""
+(opscompanion/telemetry/observability.py) before Phoenix's exporter."""
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Status, StatusCode
 
-from opscompanion.observability import build_tracer_provider
+from opscompanion.telemetry.observability import build_tracer_provider
 
 CPF, PHONE, EMAIL = "123.456.789-09", "+55 11 91234-5678", "maria@example.com"
 SELLER = "6560211a19b47992c3666cc44a7e94c0"

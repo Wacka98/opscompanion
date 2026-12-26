@@ -8,8 +8,8 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 def shown(text: str) -> str:
     """Stored text as its owner sees it: the signed-in tenant's personal data tokens
-    ([phone:1], [email:2]) turned back into their values (opscompanion/pii_vault.py)."""
-    from opscompanion import pii_vault
+    ([phone:1], [email:2]) turned back into their values (opscompanion/storage/pii_vault.py)."""
+    from opscompanion.storage import pii_vault
     return pii_vault.detokenize(text, st.session_state.get("tenant_id"))
 
 

@@ -5,8 +5,8 @@ timestamped file.
 Usage: python eval/run_eval_v2.py [both|think_off|think_on] [N] [q01,q02,...]
 Label a sweep with EVAL_LABEL=<name>; switches are read from the environment.
 With ACTION_PROPOSALS=1 the sweep runs as an analyst in a throwaway team
-(eval/action_setup.py), and every turn is checked for requests and order claims.
-EVAL_QUESTIONS=actions runs eval/action_questions.py instead of the v2 set.
+(eval/support/action_setup.py), and every turn is checked for requests and order claims.
+EVAL_QUESTIONS=actions runs eval/questions/action_questions.py instead of the v2 set.
 """
 import json, re, sys, time, unicodedata
 import os
@@ -15,7 +15,7 @@ import hashlib, subprocess
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime
 from pathlib import Path
-from opscompanion.observability import setup_tracing
+from opscompanion.telemetry.observability import setup_tracing
 from opscompanion.settings import snapshot
 os.environ["MODEL_FALLBACK"] = "0"   # a sweep never mixes models: no Ollama -> Groq fallback
 from opentelemetry.context import Context
@@ -31,13 +31,13 @@ from opscompanion.graph import GRAPH, RECURSION_LIMIT, BACKEND
 from opscompanion.guardrails.guardrails import _ACTION_CONTRACTS, claim_made, request_created, verify_response
 from opscompanion.settings import enabled
 from run_eval import _install_eval_memory_store, RESULTS_DIR
-from eval_questions import CATEGORIES
-from eval_questions_v2 import QUESTIONS
-import action_questions
-import action_setup
-import trace_metrics as tm
-from ground_truth import must_contain, MUST_NOT_CONTAIN
-from phoenix_annotations import span_id_of, log_annotations, trace_id_of, log_trace_annotations
+from questions.eval_questions import CATEGORIES
+from questions.eval_questions_v2 import QUESTIONS
+from questions import action_questions
+from support import action_setup
+from support import trace_metrics as tm
+from questions.ground_truth import must_contain, MUST_NOT_CONTAIN
+from support.phoenix_annotations import span_id_of, log_annotations, trace_id_of, log_trace_annotations
 
 CALL_TIMEOUT = 300
 tracer = trace.get_tracer("opscompanion.eval")

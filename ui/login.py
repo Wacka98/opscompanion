@@ -2,7 +2,8 @@ import time
 
 import streamlit as st
 
-from opscompanion import accounts, limits, sessions
+from opscompanion.auth import accounts, sessions
+from opscompanion.usage import limits
 from opscompanion.actions import drafts as requests_drafts
 from ui.styles import logo
 
@@ -90,7 +91,7 @@ def render_login() -> None:
 
 def restore_session() -> None:
     """A new browser session (page reload, new tab) with a valid session cookie is
-    signed in again without the password (see opscompanion/sessions.py)."""
+    signed in again without the password (see opscompanion/auth/sessions.py)."""
     if ss.get("tenant_id") or not sessions.enabled():
         return
     token = st.context.cookies.get(sessions.COOKIE)

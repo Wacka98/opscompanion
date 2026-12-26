@@ -30,10 +30,11 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from langgraph.checkpoint.postgres import PostgresSaver
 
-from opscompanion.accounts import database_url
-from opscompanion import limits, pii_vault
-from opscompanion.memory_store import current_tenant
-from opscompanion.observability import trace_ids
+from opscompanion.auth.accounts import database_url
+from opscompanion.usage import limits
+from opscompanion.storage import pii_vault
+from opscompanion.memory.memory_store import current_tenant
+from opscompanion.telemetry.observability import trace_ids
 
 TITLE_CHARS = 60       # a title is the first question, shortened to this
 MAX_TITLE_CHARS = 80   # a renamed title is cut to this

@@ -22,7 +22,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from opscompanion import accounts  # noqa: E402
+from opscompanion.auth import accounts  # noqa: E402
 
 DEFAULT_USERS = ["alice", "bob", "carol"]
 

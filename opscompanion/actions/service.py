@@ -18,7 +18,8 @@ Nothing is ordered in either case.
 import json
 import logging
 
-from opscompanion import audit, rbac
+from opscompanion.storage import audit
+from opscompanion.auth import rbac
 from opscompanion.actions import actor, checks, replies, store
 from opscompanion.actions.checks import Problem
 

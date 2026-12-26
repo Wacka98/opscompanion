@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from opscompanion import db
+from opscompanion.storage import db
 from opscompanion.settings import SWITCHES
 from opscompanion.tools import data
 from opscompanion.tools.contracts import check_output

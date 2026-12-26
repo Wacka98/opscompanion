@@ -13,7 +13,7 @@ from deepeval.metrics import (FaithfulnessMetric, ContextualRelevancyMetric,
                               AnswerRelevancyMetric, ToolCorrectnessMetric)
 from opentelemetry import trace
 
-from phoenix_annotations import log_annotations
+from support.phoenix_annotations import log_annotations
 
 RESULTS = ds.RESULTS_DIR
 MAX_CTX_CHARS = 4000          # keep judge input small; tune to your judge

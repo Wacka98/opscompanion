@@ -14,7 +14,7 @@ tool simply runs (fail open).
 
 Hits, misses and the time saved are counted in Redis; a hit is traced as its
 own TOOL span (cache.hit = true) so traces still show every call.
-  uv run python -m opscompanion.tool_cache        # print the counters
+  uv run python -m opscompanion.usage.tool_cache        # print the counters
 """
 import hashlib
 import json
@@ -25,7 +25,8 @@ import time
 import redis
 from opentelemetry import trace
 
-from opscompanion import db, limits
+from opscompanion.storage import db
+from opscompanion.usage import limits
 from opscompanion.settings import enabled
 from opscompanion.tools.tool_registry import DATA_TOOLS
 

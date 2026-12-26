@@ -3,8 +3,8 @@
     python3 scripts/init_secrets.py            # .env in the current folder
     python3 scripts/init_secrets.py path/.env
 
-  SESSION_SECRET  signs the stay-signed-in cookie (opscompanion/sessions.py)
-  PII_VAULT_KEY   encrypts the personal data vault (opscompanion/pii_vault.py)
+  SESSION_SECRET  signs the stay-signed-in cookie (opscompanion/auth/sessions.py)
+  PII_VAULT_KEY   encrypts the personal data vault (opscompanion/storage/pii_vault.py)
 
 A secret that already has a value (other than a placeholder such as <choose_a_secret>) is
 never replaced, so running this again is safe: replacing SESSION_SECRET would sign everyone

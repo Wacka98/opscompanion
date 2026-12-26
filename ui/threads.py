@@ -6,8 +6,8 @@ import streamlit as st
 from langchain_core.messages import AIMessage
 
 import opscompanion.graph as graph
-from opscompanion import pii_vault, threads
-from opscompanion.memory_store import use_tenant
+from opscompanion.storage import pii_vault, threads
+from opscompanion.memory.memory_store import use_tenant
 from ui import login
 from ui.helpers import clean_content, extract_steps, shown
 

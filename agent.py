@@ -1,11 +1,11 @@
 import json
-from opscompanion.observability import setup_tracing
+from opscompanion.telemetry.observability import setup_tracing
 setup_tracing()
 
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from opscompanion.graph import GRAPH, BACKEND, RECURSION_LIMIT, close_session, GROQ_MODEL, OLLAMA_MODEL
-from opscompanion.memory_store import CLI_TENANT, use_tenant
-from opscompanion import pii_vault
+from opscompanion.memory.memory_store import CLI_TENANT, use_tenant
+from opscompanion.storage import pii_vault
 
 
 def format_reasoning_trace(messages: list) -> str:
@@ -98,7 +98,7 @@ def run():
             continue
 
         # Personal data becomes the local tenant's tokens before the graph, memory or
-        # traces see it; only this screen shows the values (opscompanion/pii_vault.py).
+        # traces see it; only this screen shows the values (opscompanion/storage/pii_vault.py).
         user_input = pii_vault.tokenize(user_input, CLI_TENANT)
 
         # Build input for the graph

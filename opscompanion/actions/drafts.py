@@ -26,7 +26,9 @@ from datetime import datetime
 
 from psycopg.types.json import Jsonb
 
-from opscompanion import accounts, audit, limits, rbac, teams
+from opscompanion.auth import accounts, rbac, teams
+from opscompanion.storage import audit
+from opscompanion.usage import limits
 from opscompanion.actions import action_agent, decide, drafting, store
 
 MESSAGES = {

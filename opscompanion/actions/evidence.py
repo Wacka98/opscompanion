@@ -12,7 +12,7 @@ import math
 import os
 from decimal import Decimal
 
-from opscompanion import db
+from opscompanion.storage import db
 
 CENT = Decimal("0.01")
 

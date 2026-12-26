@@ -12,7 +12,7 @@ def test_the_data_tools_load_without_qdrant_or_the_embedding_model():
     """What an MCP server needs: the five data tools without the memory stack."""
     code = ("import sys; import opscompanion.tools.data as d; "
             "print(sorted(t.name for t in d.DATA_TOOLS)); "
-            "print([m for m in ('opscompanion.memory_store', 'qdrant_client', 'sentence_transformers') "
+            "print([m for m in ('opscompanion.memory.memory_store', 'qdrant_client', 'sentence_transformers') "
             "if m in sys.modules])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]

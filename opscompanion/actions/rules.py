@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from opscompanion import rbac
-from opscompanion.teams import Member
+from opscompanion.auth import rbac
+from opscompanion.auth.teams import Member
 
 Status = Literal["pending", "approved", "rejected", "withdrawn", "expired"]
 Problem = Literal["not_found", "forbidden", "own_request", "decided", "expired",

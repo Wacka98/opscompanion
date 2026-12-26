@@ -1,5 +1,5 @@
 """The five read-only data tools, in one module. They need only the Olist database
-(opscompanion.db) and the input checks: importing this module loads neither Qdrant nor
+(opscompanion.storage.db) and the input checks: importing this module loads neither Qdrant nor
 the embedding model, so the MCP server (opscompanion/mcp_server.py) can serve them on
 their own. The agent binds them through opscompanion.tools.tools, which re-exports them
 next to the memory tools."""
@@ -10,7 +10,7 @@ from typing import Union
 
 from langchain_core.tools import tool
 
-from opscompanion.db import query
+from opscompanion.storage.db import query
 from opscompanion.guardrails.guardrails import validate_tool_input
 from opscompanion.settings import enabled
 

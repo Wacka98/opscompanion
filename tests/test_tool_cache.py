@@ -17,7 +17,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from opscompanion import db, limits, tool_cache
+from opscompanion.storage import db
+from opscompanion.usage import limits, tool_cache
 
 URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 

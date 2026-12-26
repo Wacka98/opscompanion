@@ -13,7 +13,7 @@ import pytest
 import redis
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from opscompanion import memory_store
+from opscompanion.memory import memory_store
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 REDIS_PASSWORD = urlsplit(REDIS_URL).password
@@ -78,7 +78,7 @@ def test_redis_refuses_a_client_without_password():
 
 @needs_redis_auth
 def test_redis_app_user_reaches_only_its_own_keys():
-    from opscompanion import limits
+    from opscompanion.usage import limits
     client = _redis()
     own = f"{limits.PREFIX}:authtest:{uuid.uuid4().hex[:10]}"
     try:
@@ -111,7 +111,7 @@ def test_qdrant_accepts_the_configured_key():
 
 
 def _phoenix_projects(headers):
-    from opscompanion import feedback
+    from opscompanion.telemetry import feedback
     try:
         return httpx.get(f"{feedback.phoenix_base_url()}/v1/projects", headers=headers, timeout=5)
     except httpx.TransportError:
@@ -125,7 +125,7 @@ def test_phoenix_refuses_a_client_without_key():
 
 @needs_phoenix_key
 def test_phoenix_accepts_the_configured_key():
-    from opscompanion import feedback
+    from opscompanion.telemetry import feedback
     status = _phoenix_projects(feedback.auth_headers()).status_code
     assert status == 200, (f"Phoenix answered {status}: PHOENIX_API_KEY in .env must be the key "
                            "Phoenix started with (docker compose up -d phoenix after changing it)")

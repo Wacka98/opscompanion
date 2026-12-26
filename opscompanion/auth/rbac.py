@@ -54,7 +54,8 @@ def permissions(roles) -> frozenset[str]:
 def require(user_id: str, permission: str, team_id: str | None = None):
     """The member (teams.Member) if user_id may do this, in team_id when given;
     otherwise Forbidden. Reads membership and roles fresh from Postgres."""
-    from opscompanion import audit, teams   # teams imports this module
+    from opscompanion.storage import audit
+    from opscompanion.auth import teams   # teams imports this module
 
     if permission not in PERMISSIONS:
         raise KeyError(permission)

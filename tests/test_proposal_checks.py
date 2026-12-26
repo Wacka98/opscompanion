@@ -218,6 +218,6 @@ def test_no_v2_eval_question_asks_for_a_request():
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval"))
-    from eval_questions_v2 import QUESTIONS
+    from questions.eval_questions_v2 import QUESTIONS
     asking = [t["content"] for q in QUESTIONS for t in q["turns"] if checks.asked_for_request(t["content"])]
     assert asking == []

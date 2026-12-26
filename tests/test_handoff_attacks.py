@@ -1,7 +1,7 @@
 """Attacks on the whole handoff, without a model: analyst agent -> request -> approval ->
 action agent -> draft. Each test plays the worst case, a model that fully obeys an injected
 instruction or a person calling the server code directly, and checks that code or the
-database stops it. The attacks on the real model are area 6 of eval/redteam_probes.py.
+database stops it. The attacks on the real model are area 6 of eval/questions/redteam_probes.py.
 
 Needs Postgres (DATABASE_URL).
 """
@@ -16,7 +16,8 @@ import psycopg
 import pytest
 from langchain_core.messages import AIMessage
 
-from opscompanion import accounts, audit, db, teams
+from opscompanion.auth import accounts, teams
+from opscompanion.storage import audit, db
 from opscompanion.actions import (action_agent, checks, decide, drafting, drafts, evidence,
                                   service, store)
 from opscompanion.actions.tool import ACTION_TOOLS

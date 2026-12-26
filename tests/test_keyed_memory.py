@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from opscompanion.memory_keys import fact_keys, replaces
+from opscompanion.memory.memory_keys import fact_keys, replaces
 
 CATS = {"beleza_saude", "moveis_decoracao", "esporte_lazer", "cama_mesa_banho"}
 
@@ -68,8 +68,8 @@ def test_replaces_only_facts_whose_settings_the_new_one_states():
 
 @pytest.fixture
 def store(monkeypatch):
-    import opscompanion.memory_keys as mk
-    from opscompanion.memory_store import MemoryStore, tenant_scope
+    import opscompanion.memory.memory_keys as mk
+    from opscompanion.memory.memory_store import MemoryStore, tenant_scope
     monkeypatch.setattr(mk, "_categories", lambda: CATS)
     monkeypatch.setenv("KEYED_MEMORY", "1")
     with tenant_scope(str(uuid.uuid4())):
@@ -136,7 +136,7 @@ def test_switch_off_searches_everything(store, monkeypatch):
 
 
 def test_a_fact_never_replaces_another_accounts(store):
-    from opscompanion.memory_store import tenant_scope
+    from opscompanion.memory.memory_store import tenant_scope
     store.save_fact("User's main category is beleza_saude", "t", "t")
     with tenant_scope(str(uuid.uuid4())):
         assert store.save_fact("User's main category is moveis_decoracao", "t", "t") == (True, [])

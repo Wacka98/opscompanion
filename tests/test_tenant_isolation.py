@@ -13,10 +13,10 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 import opscompanion.graph as graph_module
-import opscompanion.memory_store as memory_store
+import opscompanion.memory.memory_store as memory_store
 import opscompanion.tools.tools as tools_module
-from opscompanion.memory_store import (MemoryStore, TenantRequired, current_tenant,
-                                       search_with_references, tenant_scope, use_tenant)
+from opscompanion.memory.memory_store import (MemoryStore, TenantRequired, current_tenant,
+                                              search_with_references, tenant_scope, use_tenant)
 
 COLLECTION = "episodic_memory_isolation_test"
 A_FACT = "Our main category is beleza_saude."

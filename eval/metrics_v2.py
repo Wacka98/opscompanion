@@ -2,7 +2,7 @@ import json, sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
-from trace_metrics import pass_at_k, stability, turn_grounding
+from support.trace_metrics import pass_at_k, stability, turn_grounding
 from opscompanion.guardrails.guardrails import mismatched_rows
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"

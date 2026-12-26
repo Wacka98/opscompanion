@@ -1,5 +1,5 @@
 import copy
-from eval_questions import QUESTIONS as V1, CATEGORIES, SELLERS  # noqa: F401
+from questions.eval_questions import QUESTIONS as V1, CATEGORIES, SELLERS  # noqa: F401
 from opscompanion.tools.tool_registry import DATA_TOOLS
 
 QUESTIONS = copy.deepcopy(V1)

@@ -12,7 +12,7 @@ import uuid
 
 import psycopg
 
-from opscompanion import accounts, teams
+from opscompanion.auth import accounts, teams
 from opscompanion.actions import actor, store
 
 ANALYST, APPROVER = "eval-analyst", "eval-approver"

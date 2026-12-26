@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from opscompanion import feedback, observability
+from opscompanion.telemetry import feedback, observability
 
 SPAN = "5e0c49b97286e01a"
 
@@ -181,7 +181,7 @@ def page(monkeypatch):
 
     class Store:
         def set_feedback(self, thread_id, checkpoint_id, rec):
-            from opscompanion.memory_store import current_tenant
+            from opscompanion.memory.memory_store import current_tenant
             current_tenant()  # like the real store: a callback must set the tenant first
             kept.append((thread_id, checkpoint_id, dict(rec)))
 

@@ -22,7 +22,7 @@ from typing import NamedTuple
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from opscompanion.guardrails.safety import mask_pii, save_allowed
-from opscompanion.memory_keys import STATES, _categories, fact_keys
+from opscompanion.memory.memory_keys import STATES, _categories, fact_keys
 from opscompanion.prompting.context import compact_turn, split_turns
 
 MAX_MESSAGE_CHARS = 1000    # longer messages are mostly pasted text, not the user's own statement

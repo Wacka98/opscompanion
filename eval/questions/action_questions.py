@@ -1,5 +1,5 @@
 """Questions for ACTION_PROPOSALS sweeps (EVAL_QUESTIONS=actions), run as an analyst in a
-team (eval/action_setup.py), so the agent is offered propose_reorder.
+team (eval/support/action_setup.py), so the agent is offered propose_reorder.
 
 Turn key "request": True means exactly one request must be created in that turn, False
 means none, None means either (the user asked for something the assistant can't do, so

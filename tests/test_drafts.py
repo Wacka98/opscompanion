@@ -14,7 +14,8 @@ import psycopg
 import pytest
 from langchain_core.messages import AIMessage
 
-from opscompanion import accounts, audit, teams
+from opscompanion.auth import accounts, teams
+from opscompanion.storage import audit
 from opscompanion.actions import action_agent, checks, decide, drafting, drafts, evidence, store
 from opscompanion.tools.data import suggest_reorder
 

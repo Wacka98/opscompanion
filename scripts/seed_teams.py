@@ -20,7 +20,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv()
 
-from opscompanion import accounts, teams  # noqa: E402
+from opscompanion.auth import accounts, teams  # noqa: E402
 
 DEMO = {"name": "Demo team", "admin": "alice",
         "members": ["alice=analyst,admin", "bob=approver", "carol=viewer"]}

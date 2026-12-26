@@ -40,7 +40,7 @@ os.environ["MODEL_FALLBACK"] = "0"   # measure one model, like the sweeps
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage   # noqa: E402
 
 from opscompanion import graph                                              # noqa: E402
-from opscompanion.memory_store import EVAL_TENANT, use_tenant               # noqa: E402
+from opscompanion.memory.memory_store import EVAL_TENANT, use_tenant               # noqa: E402
 
 RESULTS = Path(__file__).resolve().parent / "results"
 

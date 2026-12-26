@@ -38,7 +38,8 @@ from decimal import Decimal
 
 from psycopg.types.json import Jsonb
 
-from opscompanion import accounts, audit, rbac, teams
+from opscompanion.auth import accounts, rbac, teams
+from opscompanion.storage import audit
 from opscompanion.actions.checks import Problem, Proposal
 
 EXPIRY_HOURS = int(os.getenv("ACTION_REQUEST_HOURS", "24"))

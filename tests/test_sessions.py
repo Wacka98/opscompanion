@@ -16,7 +16,8 @@ from redis.backoff import NoBackoff
 from redis.retry import Retry
 from starlette.requests import Request
 
-from opscompanion import accounts, limits, sessions
+from opscompanion.auth import accounts, sessions
+from opscompanion.usage import limits
 
 URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 SECRET = "s" * 48

@@ -1,6 +1,6 @@
 import sys, os
 from opscompanion.graph import GRAPH
-from opscompanion.memory_store import CLI_TENANT, use_tenant
+from opscompanion.memory.memory_store import CLI_TENANT, use_tenant
 
 use_tenant(CLI_TENANT)
 

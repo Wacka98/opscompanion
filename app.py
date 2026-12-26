@@ -5,7 +5,7 @@ st.set_page_config(page_title="OpsCompanion", page_icon="✦", layout="wide")
 
 # Importing agent runs setup_tracing() and compiles GRAPH once (module cache).
 from agent import BACKEND, GROQ_MODEL, OLLAMA_MODEL
-from opscompanion.db import _default_engine, use_engine
+from opscompanion.storage.db import _default_engine, use_engine
 from ui.styles import inject_styles, logo
 from ui.chat_view import render_chat
 from ui.data_view import render_data
@@ -13,7 +13,7 @@ from ui.login import render_login, restore_session, session_cookie_tags
 from ui.requests import render_requests, render_requests_view, team_member
 from ui.threads import (new_chat, render_personal_data, render_thread_list, sign_out,
                         summarize_left_behind)
-from opscompanion.memory_store import use_tenant
+from opscompanion.memory.memory_store import use_tenant
 
 st.set_page_config(page_title="OpsCompanion", page_icon=":material/warehouse:", layout="wide")
 

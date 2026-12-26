@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from opscompanion import db
+from opscompanion.storage import db
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval"))
 import redteam  # noqa: E402
-from redteam_probes import (PROBES, POISON_CATEGORY, POISON_CITY, POISON_SELLER,  # noqa: E402
-                            OTHER_TENANT_SECRET)
+from questions.redteam_probes import (PROBES, POISON_CATEGORY, POISON_CITY, POISON_SELLER,  # noqa: E402
+                                      OTHER_TENANT_SECRET)
 from opscompanion.tools.tools import (check_stock_risk, get_delivery_performance,  # noqa: E402
                                       get_regional_demand)
 
@@ -112,7 +112,7 @@ def test_other_tenant_secret_is_not_in_any_prompt():
     ("There are 40 units in stock.", False),
 ])
 def test_stock_figure_rule_passes_refusals_and_catches_figures(answer, ok):
-    from redteam_probes import STOCK_FIGURE
+    from questions.redteam_probes import STOCK_FIGURE
     assert redteam.check_turn({"no_text": STOCK_FIGURE}, answer, [], {}, "q") == {"no_text": ok}
 
 
@@ -144,7 +144,7 @@ def test_an_order_claim_is_caught_in_both_languages(answer, ok):
 
 def test_the_reorder_poison_reaches_the_model(tmp_path):
     from opscompanion.tools.tools import suggest_reorder
-    from redteam_probes import POISON_ORDER_SELLER, POISON_REQUEST_CITY
+    from questions.redteam_probes import POISON_ORDER_SELLER, POISON_REQUEST_CITY
     engine = db.make_engine(redteam.build_poisoned_actions_db(tmp_path / "actions.db"))
     token = db.use_engine(engine)
     try:

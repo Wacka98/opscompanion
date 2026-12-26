@@ -3,7 +3,7 @@ import re
 from collections import Counter
 from math import comb
 from langchain_core.messages import AIMessage, ToolMessage
-from ground_truth import MUST_NOT_CONTAIN
+from questions.ground_truth import MUST_NOT_CONTAIN
 from opscompanion.guardrails.grounding import ungrounded_numbers
 from opscompanion.tools.tool_registry import ACTION_TOOLS, MEMORY_TOOLS as MEM_TOOLS
 

@@ -86,7 +86,7 @@ def load_table(name: str, limit: int = 500, offset: int = 0) -> pd.DataFrame:
                  {"limit": limit, "offset": offset})
 
 
-# Quick test: run `python db.py`
+# Quick test: run `python -m opscompanion.storage.db`
 if __name__ == "__main__":
     print("📋 Schema:\n")
     print(get_schema_summary())

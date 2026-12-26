@@ -28,7 +28,7 @@ guardrails, which never block an answer.
 Reading the log is not permission-checked here; callers check first (rbac, view_audit).
 The command line below is for admins on the server:
 
-    uv run python -m opscompanion.audit verify      # check every team's chain
+    uv run python -m opscompanion.storage.audit verify      # check every team's chain
 """
 import hashlib
 import json
@@ -39,7 +39,7 @@ from datetime import datetime, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from opscompanion import accounts
+from opscompanion.auth import accounts
 
 SYSTEM = "(system)"     # the admin scripts; parentheses can't appear in a user_id
 GENESIS = "0" * 64      # prev_hash of a team's first entry

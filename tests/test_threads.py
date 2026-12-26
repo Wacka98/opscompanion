@@ -21,9 +21,9 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 
 import opscompanion.graph as graph_module
-import opscompanion.memory_store as memory_store
-from opscompanion import threads
-from opscompanion.memory_store import TenantRequired, current_tenant, tenant_scope, use_tenant
+import opscompanion.memory.memory_store as memory_store
+from opscompanion.storage import threads
+from opscompanion.memory.memory_store import TenantRequired, current_tenant, tenant_scope, use_tenant
 
 URL = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL")
 TENANT_A, TENANT_B = str(uuid.uuid4()), str(uuid.uuid4())
@@ -262,7 +262,7 @@ def test_delete_removes_checkpoints_and_row(store, worker, as_a):
 def vault(store, monkeypatch):
     """The personal data vault in the same throwaway schema as the conversations."""
     from cryptography.fernet import Fernet
-    from opscompanion import pii_vault
+    from opscompanion.storage import pii_vault
     monkeypatch.setattr(pii_vault, "connect", threads.connect)
     monkeypatch.setenv("PII_VAULT_KEY", Fernet.generate_key().decode())
     pii_vault._cache.clear()
@@ -496,7 +496,7 @@ def test_summary_span_carries_the_tenant_and_the_conversation(store, worker, spa
 
 def test_no_ids_outside_a_run(spans):
     from langchain_core.runnables import RunnableLambda
-    from opscompanion.observability import trace_ids
+    from opscompanion.telemetry.observability import trace_ids
 
     with trace_ids(user_id=TENANT_A, session_id=None):
         RunnableLambda(lambda x: x, name="inside").invoke(1)
@@ -551,7 +551,7 @@ def test_the_worker_reports_the_turn_span_first(store, worker, as_a, monkeypatch
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-    from opscompanion import observability
+    from opscompanion.telemetry import observability
 
     exporter, provider = InMemorySpanExporter(), TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))

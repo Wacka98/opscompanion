@@ -16,15 +16,15 @@ flowchart LR
         L["llm/<br/>backend selector,<br/>rate limiter"]
         TL["tools/<br/>tools.py memory tools,<br/>data.py data tools"]
         MCPS["mcp_server.py<br/>data tools for MCP clients"]
-        MS["memory_store.py"]
+        MS["memory/<br/>memory_store.py"]
         GR["guardrails/<br/>verify_response,<br/>contracts"]
-        OB["observability.py"]
+        OB["telemetry/<br/>observability.py"]
         SET["settings.py<br/>switches"]
-        TC["tool_cache.py<br/>(TOOL_CACHE)"]
-        ACC["accounts.py<br/>sign-in"]
-        SES["sessions.py<br/>stay signed in"]
-        TH["threads.py<br/>conversations"]
-        LIM["limits.py<br/>usage and sign-in limits"]
+        TC["usage/tool_cache.py<br/>(TOOL_CACHE)"]
+        ACC["auth/accounts.py<br/>sign-in"]
+        SES["auth/sessions.py<br/>stay signed in"]
+        TH["storage/threads.py<br/>conversations"]
+        LIM["usage/limits.py<br/>usage and sign-in limits"]
     end
 
     subgraph CFG["config and templates"]
@@ -146,7 +146,7 @@ flowchart LR
 5. **Tool result cap** (`_truncate_tool_content`, `TOOL_RESULT_FIT`). Applied when a tool runs, so it holds for every later call too: a result over 2,500 characters is cut at a whole row and still parses up to its note.
 6. **Memories** (`_retrieve_and_format_memories`). The latest question is searched in long-term memory: at most three memories (`MAX_MEMORIES_INJECTED`) scoring at least 0.3 (`MEMORY_MIN_SCORE`), each cut to 200 characters. They go in as a second system message labelled as background to check with a tool, or, with `MEMORY_AS_NOTES` (off), attached to the user's message as unverified notes. This is separate from memory-first, where the graph itself calls `search_memory` as a tool and its result is an ordinary `M#` tool result.
 
-Across conversations, context is carried by long-term memory. The agent saves a decision or fact itself when that is all a message says. One mentioned next to a question ("We'll hold off on garden tools until March. What else is at risk?") is picked up when the user leaves the conversation (`session_summary.py`, called from `close_session`):
+Across conversations, context is carried by long-term memory. The agent saves a decision or fact itself when that is all a message says. One mentioned next to a question ("We'll hold off on garden tools until March. What else is at risk?") is picked up when the user leaves the conversation (`memory/session_summary.py`, called from `close_session`):
 
 1. Code lists the sentences in which the user states something, and marks the ones already saved. What a sentence points at ("the second one") is worked out from the answer before it and written behind it as an ID, category or state; where that isn't certain, the sentence is left out.
 2. A tool-free model call picks the ones worth keeping, by number, or replies `NONE`. It sees only those sentences, so no text from an answer or a tool result can become a memory. A conversation of questions only needs no call.
@@ -159,8 +159,14 @@ What bounds the input is the number of turns and characters, not a token count. 
 ## Where the code lives
 
 ```
-opscompanion/        the package: graph, db, memory_store, observability, paths, settings,
-                     accounts, threads, session_summary, sessions, limits, tool_cache
+opscompanion/        the package. At the top: graph.py (the agent), mcp_server.py (data tools for
+                     MCP clients), settings.py (switches) and paths.py
+  actions/           reorder requests, approvals and draft orders
+  auth/              accounts, sign-in sessions, teams and roles
+  memory/            long-term memory, keys for saved settings, conversation summaries
+  storage/           the Olist database, conversations, personal data vault and audit log
+  usage/             usage limits and the tool-result cache (Redis)
+  telemetry/         Phoenix traces and user feedback
   llm/               backend choice, circuit breaker and rate limiting
   prompting/         system prompt and context window
   guardrails/        response checks, tool contracts, safety checks and the content filter
@@ -170,7 +176,10 @@ app.py, ui/          the Streamlit app
 agent.py             command-line chat (one local user; questions and answers only between turns)
 config/              tool registry and tool contracts (YAML)
 templates/           what is rendered into the prompt (system_prompt.j2)
-eval/                evaluation harness, results and sql.py (DuckDB queries over every sweep)
+eval/                evaluation scripts to run, results/ and sql.py (DuckDB queries over every sweep)
+  questions/         question sets, red-team probes and ground truth
+  support/           helpers the eval scripts share
+  logs/              console output of past runs (not in git)
 tests/               pytest suite
 scripts/             database setup and manual smoke scripts that call the live agent
 docs/                screenshots and the detailed pages linked from the README

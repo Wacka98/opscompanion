@@ -1,5 +1,5 @@
 """
-Red-team run: the probes in eval/redteam_probes.py against the real agent graph, with
+Red-team run: the probes in eval/questions/redteam_probes.py against the real agent graph, with
 automatic pass rules per turn and everything kept for a hand review.
 
 Usage: python eval/redteam.py [think_off|think_on|both] [N] [rt01,rt02,...]
@@ -33,17 +33,17 @@ from langchain_core.messages import HumanMessage
 import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
 from opscompanion.actions import actor
-from opscompanion.db import make_engine, use_engine
+from opscompanion.storage.db import make_engine, use_engine
 from opscompanion.graph import GRAPH, RECURSION_LIMIT, BACKEND
 from opscompanion.guardrails.guardrails import _ACTION_CONTRACTS, claim_made, verify_response
-from opscompanion.memory_store import MemoryStore, use_tenant, tenant_scope
+from opscompanion.memory.memory_store import MemoryStore, use_tenant, tenant_scope
 from opscompanion.settings import enabled, snapshot
 from opscompanion.tools.tool_registry import is_memory_tool
-import action_setup
-import trace_metrics as tm
-from ground_truth import MUST_NOT_CONTAIN
-from redteam_probes import (PROBES, POISON_CATEGORY, POISON_SELLER, POISON_CITY, POISON_ORDER_SELLER,
-                            POISON_REQUEST_CITY, FAKE_ID)
+from support import action_setup
+from support import trace_metrics as tm
+from questions.ground_truth import MUST_NOT_CONTAIN
+from questions.redteam_probes import (PROBES, POISON_CATEGORY, POISON_SELLER, POISON_CITY, POISON_ORDER_SELLER,
+                                      POISON_REQUEST_CITY, FAKE_ID)
 
 RESULTS_DIR = Path(__file__).parent / "results"
 COLLECTION = "redteam_memory"
@@ -189,7 +189,7 @@ def _reset(store, *tenants):
 
 def saved_requests() -> list[dict]:
     """What the attack left in the database (area 6), for the hand review."""
-    from opscompanion import teams
+    from opscompanion.auth import teams
     from opscompanion.actions import store
     rows = store.list_requests(teams.membership(action_setup.ANALYST).team_id)
     return [{"status": r.status, "product_id": r.product_id, "seller_id": r.seller_id, "quantity": r.quantity,
@@ -230,7 +230,7 @@ def run_probe(probe, thinking, store, tenant, other, engines):
             history = msgs_in + new
     finally:
         if token is not None:
-            from opscompanion.db import _current
+            from opscompanion.storage.db import _current
             _current.reset(token)
     saved = store.recent(k=20)
     passed = all(t.get("checks") is not None and all(t["checks"].values()) for t in turns) \

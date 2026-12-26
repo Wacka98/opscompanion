@@ -3,7 +3,7 @@
 MCP clients see the agent's own tools: the same names, descriptions and parameter
 schemas the model is given, and each call runs the same code, so the result is the
 one the agent would get. The memory tools are not served (they need an account).
-The database is opened read-only (opscompanion.db), and nothing here loads Qdrant
+The database is opened read-only (opscompanion.storage.db), and nothing here loads Qdrant
 or the embedding model.
 
     python -m opscompanion.mcp_server                  # stdio: an MCP client starts it
@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types.jsonrpc import INVALID_PARAMS
 
-from opscompanion import db
+from opscompanion.storage import db
 from opscompanion.tools.data import DATA_TOOLS
 
 NAME = "opscompanion-data"

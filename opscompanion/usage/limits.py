@@ -36,7 +36,7 @@ from redis.retry import Retry
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers.context import register_configure_hook
 
-from opscompanion.accounts import normalize_user_id
+from opscompanion.auth.accounts import normalize_user_id
 from opscompanion.llm.circuit_breaker import CircuitBreaker
 
 log = logging.getLogger(__name__)

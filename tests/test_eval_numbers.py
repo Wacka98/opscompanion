@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval"))
 import metrics_v2  # noqa: E402
-import trace_metrics as tm  # noqa: E402
+from support import trace_metrics as tm  # noqa: E402
 
 QUESTION = "Given regional demand for cama_mesa_banho and its stock risk, should we reorder?"
 ARGS = {"category": "cama_mesa_banho", "group_by": "state"}

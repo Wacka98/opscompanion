@@ -12,10 +12,10 @@
 # the standard template writes it, and code fills in and checks the approved figures.
 import streamlit as st
 
-from opscompanion import accounts, rbac
+from opscompanion.auth import accounts, rbac
 from opscompanion.actions import decide, drafts, rules, store
 from opscompanion.settings import enabled
-from opscompanion.teams import Member
+from opscompanion.auth.teams import Member
 
 ss = st.session_state
 

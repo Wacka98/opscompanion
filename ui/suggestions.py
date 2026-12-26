@@ -2,7 +2,7 @@
 # Suggestion chips: memory first, then follow-ups for the tools just used, then starters.
 import streamlit as st
 
-from opscompanion.session_summary import SAVED_NOTE
+from opscompanion.memory.session_summary import SAVED_NOTE
 from opscompanion.tools.tools import _memory_store  # the one MemoryStore instance the agent already uses
 from ui.config import EXAMPLES, FOLLOWUPS, GENERIC
 from ui.helpers import shown

@@ -3,9 +3,9 @@ exact value the tools take, so "furniture and decor (moveis_decoracao)" doesn't 
 English words to the stock tool (q45, thinking off: 1 of 5 without, 5 of 5 with, 21 Dec)."""
 import pytest
 
-import opscompanion.memory_keys as mk
+import opscompanion.memory.memory_keys as mk
 from opscompanion import graph as graph_module
-from opscompanion.memory_store import format_recency, key_values_note
+from opscompanion.memory.memory_store import format_recency, key_values_note
 from opscompanion.settings import SWITCHES
 from opscompanion.tools import tools as tools_module
 

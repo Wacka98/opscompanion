@@ -15,8 +15,8 @@ import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
 from opscompanion.graph import GRAPH, RECURSION_LIMIT
 from opscompanion.guardrails.guardrails import verify_response
-from opscompanion.memory_store import MemoryStore, EVAL_TENANT, use_tenant
-from eval_questions import QUESTIONS
+from opscompanion.memory.memory_store import MemoryStore, EVAL_TENANT, use_tenant
+from questions.eval_questions import QUESTIONS
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
@@ -129,8 +129,8 @@ if __name__ == "__main__":
     ids_filter = sys.argv[2].split(",") if len(sys.argv) > 2 else None
 
     if ids_filter:
-        from eval_questions import QUESTIONS
-        import eval_questions
+        from questions.eval_questions import QUESTIONS
+        from questions import eval_questions
         eval_questions.QUESTIONS = [q for q in QUESTIONS if q["id"] in ids_filter]
 
     if mode == "think_off":

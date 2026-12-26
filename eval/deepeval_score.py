@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from opscompanion.observability import setup_tracing
+from opscompanion.telemetry.observability import setup_tracing
 setup_tracing()
 
 from opscompanion.llm.backend_selector import resolve_backend

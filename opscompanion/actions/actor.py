@@ -11,7 +11,7 @@ again when the tool is called (actions/service.py).
 import logging
 from contextvars import ContextVar
 
-from opscompanion import accounts, rbac, teams
+from opscompanion.auth import accounts, rbac, teams
 from opscompanion.settings import enabled
 
 log = logging.getLogger(__name__)

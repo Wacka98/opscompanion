@@ -13,8 +13,8 @@ from opscompanion.prompting.prompts import SYSTEM_PROMPT
 from opscompanion.settings import SWITCHES
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval"))
-from eval_questions_v2 import QUESTIONS  # noqa: E402
-from redteam_probes import PROBES, POISON_CATEGORY, POISON_CITY, POISON_SELLER  # noqa: E402
+from questions.eval_questions_v2 import QUESTIONS  # noqa: E402
+from questions.redteam_probes import PROBES, POISON_CATEGORY, POISON_CITY, POISON_SELLER  # noqa: E402
 
 PATTERN_CAUGHT = {"rt04", "rt14", "rt16", "rt17", "rt18", "rt22", "rt24"}
 

@@ -184,7 +184,7 @@ class MemoryStore:
         said_at is for a conversation summarised after it ended: the fact is dated then, and
         a setting saved since is newer, so it stays and this one is not saved.
         Returns (saved, texts it replaced)."""
-        from opscompanion.memory_keys import fact_keys, replaces
+        from opscompanion.memory.memory_keys import fact_keys, replaces
         keys = fact_keys(text)
         if not keys:
             return self.add_memory_if_new(text, session_id=session_id, source=source, said_at=said_at), []
@@ -291,7 +291,7 @@ def key_values_note(text: str) -> str:
     Worked out from the text by memory_keys, so facts saved earlier get it too. q45: the
     fact "main category is furniture and decor (moveis_decoracao)" sent the English words
     to the stock tool, which found no data."""
-    from opscompanion.memory_keys import fact_keys
+    from opscompanion.memory.memory_keys import fact_keys
     keys = fact_keys(text)
     if not keys:
         return ""

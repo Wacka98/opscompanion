@@ -1,13 +1,13 @@
 """Teams: several accounts working together, each member with a set of roles.
 
 A team has its own random team_id. It scopes only what members share: requests,
-approvals and the audit log (opscompanion/audit.py). Each account keeps its own
+approvals and the audit log (opscompanion/storage/audit.py). Each account keeps its own
 tenant_id, so memory, conversations, the personal data vault and usage budgets stay
 private even from teammates (tests/test_accounts.py pins that two accounts never share
 a tenant).
 
 An account is in at most one team. Roles are viewer, analyst, approver and admin; what
-each one allows is in opscompanion/rbac.py. Membership is read from Postgres on every
+each one allows is in opscompanion/auth/rbac.py. Membership is read from Postgres on every
 check and a disabled account has none, so its rights end at once.
 
 Every change goes through the manage_team permission (admins). It is checked once
@@ -22,7 +22,8 @@ from dataclasses import dataclass
 
 import psycopg
 
-from opscompanion import accounts, audit, rbac
+from opscompanion.auth import accounts, rbac
+from opscompanion.storage import audit
 
 MAX_NAME = 60
 

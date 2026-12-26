@@ -39,7 +39,7 @@ import time
 import psycopg
 from cryptography.fernet import Fernet, InvalidToken
 
-from opscompanion.accounts import database_url
+from opscompanion.auth.accounts import database_url
 from opscompanion.guardrails.safety import mask_pii, replace_pii
 
 log = logging.getLogger(__name__)

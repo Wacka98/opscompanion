@@ -60,7 +60,7 @@ Actions with approval rest on teams: the assistant proposes a reorder for an ana
 
 **A team doesn't share a tenant.** A team has its own random `team_id`, which scopes only what members share: requests, approvals and the audit log. Each account keeps its own tenant ID, so memory, conversations, the personal data vault and usage budgets stay private even from teammates. The database allows only one account per tenant (`app_users.tenant_id` is unique, pinned by `test_two_accounts_can_never_share_a_tenant`).
 
-**Roles are a set, checked in server code, never by a model** (`opscompanion/rbac.py`). Anything not granted is refused.
+**Roles are a set, checked in server code, never by a model** (`opscompanion/auth/rbac.py`). Anything not granted is refused.
 
 | Role | May |
 |---|---|
@@ -77,12 +77,12 @@ Admin doesn't include approver; an admin who should approve is given both roles.
 - **Nobody decides their own request** (`opscompanion/actions/rules.py`). The checks run in a fixed order: another team's request looks like no request at all; then the approver role; then "not your own"; then whether it's still waiting and hasn't expired.
 - **One team per account,** enforced by the database (`app_team_members.user_id` is the key), and roles limited to the four above by a CHECK constraint.
 
-**Audit log** (`opscompanion/audit.py`, table `app_action_log`):
+**Audit log** (`opscompanion/storage/audit.py`, table `app_action_log`):
 - **What it records:** every team change (team created, member added, roles changed, member removed), every step of a request (proposed, refused, approved, rejected, withdrawn, expired, its draft written and checked) and every refused attempt by a team member, each with the actor, the subject and a small payload.
 - **Write before effect:** a change and its entry are committed together, so if the entry can't be written, the change isn't made. A refusal stands even if it can't be recorded.
 - **No free text:** strings are capped at 200 characters and floats are refused (money is kept as text), so erasing personal data never touches the log.
 - **Append-only:** triggers refuse UPDATE, DELETE and TRUNCATE, even for a superuser.
-- **Hash chain:** each entry carries a SHA-256 hash of its content and of the entry before it, per team. `uv run python -m opscompanion.audit verify` reports any edited, removed or reordered entry.
+- **Hash chain:** each entry carries a SHA-256 hash of its content and of the entry before it, per team. `uv run python -m opscompanion.storage.audit verify` reports any edited, removed or reordered entry.
 
 | Tested in | What |
 |---|---|
@@ -273,7 +273,7 @@ docker compose exec redis redis-cli --scan --pattern 'oc:usage:*'               
 docker compose exec redis sh -c "redis-cli --scan --pattern 'oc:usage:*' | xargs -r redis-cli del"  # reset them
 ```
 
-**The cache saves time, not tokens.** With `TOOL_CACHE=1`, results of the five data tools are kept for an hour (`TOOL_CACHE_TTL_SECONDS`), keyed by the tool, its arguments and the database file's size and modification time, so a rebuilt database starts afresh. Only the default Olist database is cached, and errors never are. The model sees exactly the same result either way, so a hit saves the SQL query's time, not model tokens. Each hit appears in Phoenix as its own tool span (`cache.hit`, `cache.saved_ms`), and `uv run python -m opscompanion.tool_cache` prints hits, misses, hit rate and seconds saved. It is off by default until its hit rate in real use is known.
+**The cache saves time, not tokens.** With `TOOL_CACHE=1`, results of the five data tools are kept for an hour (`TOOL_CACHE_TTL_SECONDS`), keyed by the tool, its arguments and the database file's size and modification time, so a rebuilt database starts afresh. Only the default Olist database is cached, and errors never are. The model sees exactly the same result either way, so a hit saves the SQL query's time, not model tokens. Each hit appears in Phoenix as its own tool span (`cache.hit`, `cache.saved_ms`), and `uv run python -m opscompanion.usage.tool_cache` prints hits, misses, hit rate and seconds saved. It is off by default until its hit rate in real use is known.
 
 **The Ollama fallback spends the shared Groq budget.** When Ollama fails and the app falls back to Groq (`MODEL_FALLBACK`, see [How a question is answered](architecture.md#how-a-question-is-answered)), those calls count against the organization's Groq limits like any other Groq call. Each account's usage limits still apply, since tokens are counted after every model call whichever backend answers. A long Ollama outage during busy use can therefore spend a good part of the day's Groq tokens; set `MODEL_FALLBACK=0` to have questions fail instead.
 

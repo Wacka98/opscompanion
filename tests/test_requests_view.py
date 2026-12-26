@@ -12,7 +12,7 @@ import uuid
 import psycopg
 import pytest
 
-from opscompanion import accounts, teams
+from opscompanion.auth import accounts, teams
 from opscompanion.actions import checks, decide, drafts, evidence, rules, store
 from opscompanion.tools.data import suggest_reorder
 

@@ -1,6 +1,6 @@
 import streamlit as st
 
-from opscompanion.db import list_tables, table_columns, row_count, load_table
+from opscompanion.storage.db import list_tables, table_columns, row_count, load_table
 
 ss = st.session_state
 

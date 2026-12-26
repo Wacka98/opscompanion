@@ -5,7 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
-from opscompanion import feedback
+from opscompanion.telemetry import feedback
 from opscompanion.guardrails.safety import (IMPERSONATION_REFUSAL, SAVE_BLOCKED, impersonates,
                                            mask_pii, save_allowed)
 

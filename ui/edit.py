@@ -1,7 +1,7 @@
 import streamlit as st
 
-from opscompanion import threads
-from opscompanion.memory_store import use_tenant
+from opscompanion.storage import threads
+from opscompanion.memory.memory_store import use_tenant
 from ui.helpers import shown
 from ui.jobs import admit, start_job
 from ui.threads import store

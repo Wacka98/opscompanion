@@ -12,8 +12,8 @@ import opscompanion.graph as graph_module
 import opscompanion.tools.tools as tools_module
 from opscompanion.graph import GRAPH, RECURSION_LIMIT
 from opscompanion.guardrails.guardrails import verify_response
-from opscompanion.memory_store import MemoryStore, EVAL_TENANT, use_tenant
-from eval_questions import QUESTIONS
+from opscompanion.memory.memory_store import MemoryStore, EVAL_TENANT, use_tenant
+from questions.eval_questions import QUESTIONS
 
 EVAL_COLLECTION = "episodic_memory_eval"
 DRY_RUN_IDS = {"q01", "q03", "q04"}

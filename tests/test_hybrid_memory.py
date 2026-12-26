@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from opscompanion.memory_store import MemoryStore, tenant_scope
+from opscompanion.memory.memory_store import MemoryStore, tenant_scope
 
 SID = "4a3ca9315b744ce9f8e9374361493884"
 

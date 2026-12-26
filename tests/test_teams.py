@@ -12,7 +12,8 @@ import uuid
 import psycopg
 import pytest
 
-from opscompanion import accounts, audit, rbac, teams
+from opscompanion.auth import accounts, rbac, teams
+from opscompanion.storage import audit
 
 URL = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL")
 

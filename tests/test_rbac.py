@@ -3,7 +3,7 @@ rbac.PERMISSIONS has to change this test too. No database (require() is tested
 against Postgres in test_teams.py)."""
 import pytest
 
-from opscompanion import rbac
+from opscompanion.auth import rbac
 
 # role -> exactly the permissions it grants on its own
 EXPECTED = {

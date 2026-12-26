@@ -33,7 +33,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from opscompanion import accounts, limits
+from opscompanion.auth import accounts
+from opscompanion.usage import limits
 
 log = logging.getLogger(__name__)
 

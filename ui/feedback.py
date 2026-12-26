@@ -1,9 +1,10 @@
 """Thumbs up / down under each saved answer. A thumbs down asks "What was wrong?"
-(optional). The vote is kept with the turn and sent to Phoenix (opscompanion.feedback)."""
+(optional). The vote is kept with the turn and sent to Phoenix (opscompanion.telemetry.feedback)."""
 import streamlit as st
 
-from opscompanion import feedback, threads
-from opscompanion.memory_store import use_tenant
+from opscompanion.telemetry import feedback
+from opscompanion.storage import threads
+from opscompanion.memory.memory_store import use_tenant
 from ui.threads import store
 
 ss = st.session_state

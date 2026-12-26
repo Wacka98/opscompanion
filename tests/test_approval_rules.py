@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from opscompanion.actions.rules import MESSAGES, RequestView, can_decide, decision_problem
-from opscompanion.teams import Member
+from opscompanion.auth.teams import Member
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
 TEAM, OTHER_TEAM = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"

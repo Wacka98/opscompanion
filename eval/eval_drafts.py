@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from opscompanion.actions import action_agent, drafting                 # noqa: E402
 from opscompanion.graph import BACKEND                                    # noqa: E402
-from opscompanion.observability import setup_tracing                      # noqa: E402
+from opscompanion.telemetry.observability import setup_tracing                      # noqa: E402
 
 RESULTS = Path(__file__).resolve().parent / "results"
 WHEN = datetime(2026, 12, 22, 14, 5, tzinfo=timezone.utc)

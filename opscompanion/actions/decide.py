@@ -31,7 +31,8 @@ it to a model.
 import re
 import uuid
 
-from opscompanion import accounts, audit, teams
+from opscompanion.auth import accounts, teams
+from opscompanion.storage import audit
 from opscompanion.actions import evidence, rules, store
 from opscompanion.guardrails.safety import mask_pii
 

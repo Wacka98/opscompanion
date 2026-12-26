@@ -19,7 +19,8 @@ from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
-from opscompanion import db, mcp_server
+from opscompanion.storage import db
+from opscompanion import mcp_server
 from opscompanion.tools.data import DATA_TOOLS
 from opscompanion.tools.tool_registry import DATA_TOOLS as REGISTERED_DATA_TOOLS, MEMORY_TOOLS
 

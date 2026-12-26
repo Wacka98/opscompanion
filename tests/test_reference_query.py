@@ -1,7 +1,7 @@
 """REFERENCE_QUERY: extra memory searches for "my/our ..." phrases."""
 import pytest
 
-from opscompanion.memory_store import reference_phrases, search_with_references
+from opscompanion.memory.memory_store import reference_phrases, search_with_references
 
 
 @pytest.mark.parametrize("text, expected", [
